@@ -16,7 +16,7 @@
 
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(40, 16 / 9, 0.3, 1600);
-  const W = buildWorld(scene, { mirror: !TOUCH, light: TOUCH });
+  const W = buildWorld(scene, { mirror: !TOUCH, light: TOUCH, R: 22 });
   if (TOUCH) W.sun.shadow.mapSize.set(1024, 1024);
   const hdr = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
   const rt = new T.WebGLRenderTarget(4, 4, hdr ? { type: T.HalfFloatType, samples: 4 } : {});
@@ -78,7 +78,7 @@
     reticle.material.color.setRGB(style.trailA[0] * 0.7, style.trailA[1] * 0.7, style.trailA[2] * 0.7);
     for (const u of [bladeFire.u, FIRES.u, SWEEP.u, SCORCH.u]) { u.uColA.value.fromArray(style.trailA); u.uColB.value.fromArray(style.trailB); }
     grade.uniforms.tint.value.set(style.css).convertSRGBToLinear();
-    const m = Math.max(style.trailA[0], style.trailA[1], style.trailA[2]); bladeLight.color.setRGB(style.trailA[0] / m, style.trailA[1] / m, style.trailA[2] / m);
+    const m = Math.max(style.trailA[0], style.trailA[1], style.trailA[2]); bladeLight.color.setRGB(style.trailA[0] / m, style.trailA[1] / m, style.trailA[2] / m); BEACON.light.color.copy(bladeLight.color);
   }
   // a crescent in the colours of the blade
   function crescent(p, f, s, a0, a1, r0, r1, T0, o) {
@@ -123,7 +123,7 @@
   }
 
   // ---- state
-  const LEAP_MAX = 9, STANDOFF = 1.35, ARENA = 38, TOP = 3.0, MAX_PARTS = TOUCH ? 150 : 240, HARD_PARTS = TOUCH ? 260 : 420; // TOP: how high the blade reaches
+  const LEAP_MAX = 9, STANDOFF = 1.35, ARENA = W.R, TOP = 3.0, MAX_PARTS = TOUCH ? 150 : 240, HARD_PARTS = TOUCH ? 260 : 420; // TOP: how high the blade reaches
   const CUT = { minPiece: 2.5e-4, minHalf: 2e-5, tol: 0.012 };
   const S = { mode: 'title', time: 0, real: 0, scale: 1, stop: 0, slowT: 0, focusOn: false, focusK: 0, focusHeld: false, focusLock: false, shake: 0, wave: 0, queue: [], spawnT: 0, next: 0, kills: 0, parts: 0, best: 0, paused: false, hurtK: 0, xp: 0, level: 1, need: 8, pending: 0, choosing: false, choice: null, autoPick: false, arsenal: false, flash: 0, demoQ: null, dummyAt: 0, kick: 0, shx: 1, shz: 0, ult: 0, zoom: 1, sheet: 'title', playT: 0, heat: 0 };
   const P = { x: 0, z: 0, yaw: 0, hp: 100, maxHp: 100, focus: 1, speed: 0, phase: 0, dash: 0, dashCd: 0, dx: 0, dz: 1, invul: 0, kx: 0, kz: 0, lunge: null, sw: null, nextSlash: 0, queue: null, flip: 0, dead: false, rig: null, vx: 0, vz: 0, y: 0, heat: 0, yawS: 0, snap: true, heatAt: 0, fireK: 0, auraAt: 0, over: 0, ultId: 'over', up: {}, cd: {}, slots: [], act: null, stance: 0, front: 1, combo: 0, comboAt: 0, reach: 2.9, dashLen: 5.6, drain: 0.24, run: 6.3, dashGap: 0.6, leech: 0, slowKill: 0.3 };
@@ -162,22 +162,44 @@
     if (r) { b.solid = { x, z, r, body: b }; solids.push(b.solid); }
     return b;
   }
-  function buildProps() {
-    seed = 77;
-    const lights = [23, 24, 21, 3, 28];
-    for (let i = 0; i < 9; i++) { const a = i * 0.698 + 0.3, r = 8.5 + (i % 3) * 5.5; prop(MODELS.props.pillar(2.4 + rnd() * 1.4, lights[i % 2]), Math.cos(a) * r, Math.sin(a) * r, 0.56); }
-    for (let i = 0; i < 6; i++) {
-      const a = i * 1.047 + 0.9, r = 6 + (i % 2) * 9, cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-      for (let k = 0; k < 3; k++) {
-        const s = 0.75 + rnd() * 0.45, x = cx + (rnd() - 0.5) * 2.4, z = cz + (rnd() - 0.5) * 2.4;
-        if (k === 2) prop(MODELS.props.crate(0.7 + rnd() * 0.4), x, z, 0.5); else prop(MODELS.props.drum(s, lights[(i + k) % 5]), x, z, 0.36 * s);
+  // the lantern of the clearing: it stands at the far end, between the two ways on, and burns once the clearing is won
+  const BEACON = { x: 0, z: -(ARENA - 4.6), lit: false, mesh: partMesh(MODELS.props.beacon()), light: new T.PointLight(new T.Color(1, 0.55, 0.2), 0, 22, 1.4), next: 0 };
+  BEACON.mesh.position.set(BEACON.x, 0, BEACON.z); BEACON.light.position.set(BEACON.x, 2.7, BEACON.z);
+  scene.add(BEACON.mesh, BEACON.light);
+  // the gates: a board hangs in each, dark while the way is shut and lit in the colour of what lies beyond when it opens
+  const GATES = W.gates, SIGN = { boon: [2.4, 1.0, 0.22], temper: [0.8, 1.3, 2.3], heal: [0.45, 2.1, 0.7], elite: [2.6, 0.3, 0.2], rest: [0.45, 2.1, 0.7], boss: [2.6, 0.2, 0.12], none: [0.05, 0.04, 0.035] };
+  for (const g of GATES) {
+    g.ix = Math.sin(g.a) * (ARENA - 0.6); g.iz = -Math.cos(g.a) * (ARENA - 0.6); // where a step through it begins
+    if (g === GATES[2]) continue; // the way in has no gate and no board
+    g.sign = new T.Mesh(new T.BoxGeometry(1.0, 1.4, 0.16), new T.MeshBasicMaterial({ color: new T.Color(0.05, 0.04, 0.035) }));
+    g.sign.position.set(g.x, 5.3, g.z); g.sign.rotation.y = -g.a;
+    scene.add(g.sign);
+  }
+  // A clearing is furnished by its kind: cedars (trees, a few lanterns), grove (bamboo), yard (rows of stone lanterns), shrine (a ring of
+  // lantern posts), boss (bare but for lanterns round the edge). The same clearing number always grows the same way.
+  function buildProps(kind) {
+    const keep = seed;
+    seed = 77 + (S.room || 0) * 131 + (kind ? kind.length * 17 : 0);
+    const R1 = ARENA - 3, taken = [[0, ARENA - 4.5, 4.5], [BEACON.x, BEACON.z, 3.4], [0, 0, 2.5]].concat(GATES.map((g) => [g.ix, g.iz, 4.6]));
+    const free = (x, z, room) => taken.every((q) => Math.hypot(q[0] - x, q[1] - z) > q[2] + room);
+    const put = (n, r0, r1, room, make) => {
+      for (let i = 0; i < n; i++) for (let t = 0; t < 30; t++) {
+        const a = rnd() * 6.283, r = r0 + rnd() * (r1 - r0), x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (free(x, z, room)) { taken.push([x, z, room]); make(x, z); break; }
       }
-    }
-    for (let i = 0; i < 8; i++) {
-      const a = i * 0.785 + 0.15, r = 11 + (i % 4) * 4.5, cx = Math.cos(a) * r, cz = Math.sin(a) * r, c = lights[i % 5];
-      for (let k = 0; k < 6; k++) prop(MODELS.props.tube(2.0 + rnd() * 2.2, (rnd() - 0.5) * 0.12, rnd() * 6.28, c), cx + (rnd() - 0.5) * 1.7, cz + (rnd() - 0.5) * 1.7, 0);
-    }
-    for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.4, r = 15 + (i % 3) * 5; prop(MODELS.props.board(1.6 + rnd() * 1.2, 0.9 + rnd() * 0.6, lights[(i * 2) % 5], a + 1.57), Math.cos(a) * r, Math.sin(a) * r, 0.2); }
+    };
+    const tree = (x, z) => prop(MODELS.props.pillar(2.4 + rnd() * 1.4), x, z, 0.56);
+    const lamp = (x, z) => { const k = 0.85 + rnd() * 0.4; prop(MODELS.props.drum(k), x, z, 0.36 * k).fuel = true; }; // a lantern cut open lets its fire out
+    const chest = (x, z) => prop(MODELS.props.crate(0.7 + rnd() * 0.4), x, z, 0.5);
+    const post = (x, z) => prop(MODELS.props.board(1.2 + rnd() * 0.8, 1, 0, rnd() * 6.28), x, z, 0.2);
+    const clump = (x, z) => { for (let k = 0; k < 6; k++) prop(MODELS.props.tube(2.0 + rnd() * 2.2, (rnd() - 0.5) * 0.12, rnd() * 6.28), x + (rnd() - 0.5) * 1.7, z + (rnd() - 0.5) * 1.7, 0); };
+    if (kind === 'boss') { for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + 0.39, x = Math.cos(a) * (R1 - 1.5), z = Math.sin(a) * (R1 - 1.5); if (free(x, z, 1)) lamp(x, z); } }
+    else if (kind === 'grove') { put(3, 6, R1, 1.6, tree); put(9, 4.5, R1, 1.5, clump); put(2, 5, R1, 1.0, lamp); put(1, 6, R1, 1.0, chest); }
+    else if (kind === 'yard') { put(4, 7, R1, 1.6, tree); put(8, 4.5, R1, 1.1, lamp); put(3, 6, R1, 1.0, post); put(3, 5, R1, 1.0, chest); put(2, 8, R1, 1.5, clump); }
+    else if (kind === 'shrine') { put(4, 9, R1, 1.6, tree); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + 0.52, x = Math.cos(a) * 6.5, z = Math.sin(a) * 6.5; if (free(x, z, 0.8)) { taken.push([x, z, 0.8]); post(x, z); } } put(4, 9, R1, 1.1, lamp); }
+    else { put(7, 5.5, R1, 1.6, tree); put(3, 5, R1, 1.1, lamp); put(2, 6, R1, 1.0, chest); put(3, 6, R1, 1.5, clump); put(2, 7, R1, 1.0, post); }
+    solids.push({ x: BEACON.x, z: BEACON.z, r: 0.95, body: BEACON });
+    seed = keep;
   }
 
   // ---- the wanderer
@@ -265,13 +287,32 @@
     P.maxHp = 100 + 30 * u.bone; P.run = 6.3 * (1 + 0.12 * u.wind) * (1 + 0.2 * ov); P.dashGap = 0.6 * Math.pow(0.75, u.wind); P.leech = 3 * u.thirst; P.slowKill = 0.22 * u.chain;
     katana.scale.set(1 + 0.8 * ov, (1 + 0.18 * u.long) * (1 + 0.7 * ov), 1 + 0.8 * ov);
   }
-  function resetUps() { P.up = {}; for (const u of UPS) P.up[u.id] = 0; applyUps(); }
-  function gainXp(n) { S.xp += n; while (S.xp >= S.need) { S.xp -= S.need; S.level++; S.need = 8 + (S.level - 1) * 5; S.pending++; } }
-  function openChoice() {
-    const pool = UPS.filter((u) => P.up[u.id] < u.max);
-    if (!pool.length) { S.pending = 0; return; }
+  // gifts: each changes one technique for the rest of the run. Three are offered when the reward of a clearing is a gift
+  const BOONS = [
+    { id: 'spinFire', tech: 'Вихрь', name: 'Смерч остаётся', text: 'После вихря на его месте четыре секунды стоит огненный столб и режет всё, что в него попало' },
+    { id: 'spinPull', tech: 'Вихрь', name: 'Воронка', text: 'Вихрь тянет духов с тринадцати метров и сильнее, а последний удар достаёт дальше' },
+    { id: 'guardBurst', tech: 'Щит', name: 'Колесо взрывается', text: 'В конце огненное колесо разлетается кольцом срезов во все стороны' },
+    { id: 'guardLong', tech: 'Щит', name: 'Долгое колесо', text: 'Колесо держится почти три секунды, и с ним можно бежать в полную скорость' },
+    { id: 'fanMore', tech: 'Веер', name: 'Девять дисков', text: 'Дисков девять вместо пяти, и веер шире' },
+    { id: 'fanReturn', tech: 'Веер', name: 'Диски возвращаются', text: 'Долетев до конца, диски летят обратно к тебе и режут ещё раз' },
+    { id: 'iaiWall', tech: 'Сквозь', name: 'Огненный след', text: 'Путь удара сквозь горит четыре секунды и режет тех, кто на нём стоит' },
+    { id: 'iaiFast', tech: 'Сквозь', name: 'Быстрые ножны', text: 'Удар сквозь перезаряжается вдвое быстрее' },
+    { id: 'stormMore', tech: 'Срезы', name: 'Две тысячи срезов', text: 'Двадцать срезов вместо двенадцати, и захватывают они шире' },
+    { id: 'stormLeech', tech: 'Срезы', name: 'Срезы лечат', text: 'Каждый сражённый «Срезами» возвращает 5 жизни' },
+    { id: 'leapQuake', tech: 'Прыжок', name: 'Ударная волна', text: 'Удар с неба достаёт в полтора раза дальше, и следом идёт вторая волна' },
+    { id: 'waveBig', tech: 'Удар', name: 'Длинная волна', text: 'Волна огня от обычного удара летит на десять метров и шире' },
+    { id: 'comboBlast', tech: 'Удар', name: 'Пятый удар', text: 'Пятый удар комбо взрывается кольцом срезов вокруг места удара' },
+    { id: 'pyre', tech: 'Пламя', name: 'Пожар', text: 'Каждый, кого ты срубил сам, вспыхивает и режет стоящих рядом' },
+    { id: 'ultFast', tech: 'Ульта', name: 'Ярость', text: 'Ульта копится в полтора раза быстрее' },
+  ];
+  function resetUps() { P.up = {}; for (const u of UPS) P.up[u.id] = 0; P.boon = {}; applyUps(); }
+  // kind: 'boon', three gifts not yet taken; 'temper', three lessons. One is chosen and the ways on open.
+  function openChoice(kind) {
+    let pool = kind === 'boon' ? BOONS.filter((b) => !P.boon[b.id]) : UPS.filter((u) => P.up[u.id] < u.max);
+    if (!pool.length && kind === 'boon') { kind = 'temper'; pool = UPS.filter((u) => P.up[u.id] < u.max); }
+    if (!pool.length) { if (S.phase === 'reward') openGates(); return; }
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)), t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
-    S.choice = pool.slice(0, 3); S.choosing = true;
+    S.choice = pool.slice(0, 3); S.choiceKind = kind; S.choosing = true;
     if (S.autoPick) { choose(0); return; }
     const box = $('cards');
     box.textContent = '';
@@ -280,12 +321,13 @@
       b.type = 'button'; b.className = 'card'; b.id = 'card' + (i + 1);
       k.className = 'num for-keys'; k.textContent = String(i + 1);
       nm.textContent = u.name; tx.textContent = u.text;
-      lv.textContent = P.up[u.id] ? 'уже ' + P.up[u.id] + ' из ' + u.max : 'новое';
+      lv.textContent = kind === 'boon' ? u.tech : P.up[u.id] ? 'уже ' + P.up[u.id] + ' из ' + u.max : 'новое';
       b.append(k, nm, tx, lv);
       b.addEventListener('click', () => choose(i));
       box.append(b);
     });
-    $('levelNum').textContent = S.level - S.pending + 1;
+    $('choiceTitle').textContent = kind === 'boon' ? 'Дар' : 'Закалка';
+    $('choiceText').textContent = kind === 'boon' ? 'Фонарь горит. Выбери, чему научится один из приёмов.' : 'Фонарь горит. Выбери, что станет крепче.';
     $('levelup').hidden = false;
     swipe = null; stick = null; showStick();
     for (const k in keys) keys[k] = false;
@@ -295,11 +337,12 @@
   function choose(i) {
     if (!S.choosing || !S.choice || !S.choice[i]) return;
     const u = S.choice[i];
-    P.up[u.id]++; applyUps();
-    if (u.id === 'bone') P.hp = P.maxHp;
-    S.pending--; S.choosing = false; S.choice = null;
+    if (S.choiceKind === 'boon') P.boon[u.id] = true;
+    else { P.up[u.id]++; applyUps(); if (u.id === 'bone') P.hp = P.maxHp; }
+    S.choosing = false; S.choice = null;
     $('levelup').hidden = true;
     hudKey = '';
+    if (S.phase === 'reward') openGates();
   }
 
   const DOWN = new T.Vector3(0, -1, 0), UP = new T.Vector3(0, 1, 0);
@@ -500,9 +543,9 @@
       if (Math.hypot(x, z) < ARENA - 3 && !solids.some((s) => s.body && Math.hypot(s.x - x, s.z - z) < s.r + 1)) break;
     }
     const e = { rig, kind, brute: kind === 'brute', scale, x, z, yaw: Math.atan2(P.x - x, P.z - z), state: 'rise', t: 0, phase: rnd() * 6, walk: 0, atk: 0, hit: 0, struck: false, dead: false, vx: 0, vz: 0, arm: 'R',
-      speed: K.speed * (0.94 + rnd() * 0.12), range: K.range, dmg: K.dmg, wind: K.wind, xp: K.xp, rad: 0.42 * scale, riseT: giant ? 1.2 : 0.62, cool: 0.6 + rnd(), ranged: false, down: false, vy: 0, dropTo: 0, shieldHp: kind === 'shield' ? 3 : 0, armor: kind === 'brute' ? 1 : 0, dodge: 0, blockAt: -1 };
+      speed: K.speed * (0.94 + rnd() * 0.12), range: K.range, dmg: K.dmg, wind: K.wind, xp: K.xp, rad: 0.42 * scale, riseT: giant ? 1.7 : 0.62, cool: 0.6 + rnd(), ranged: false, down: false, vy: 0, dropTo: 0, shieldHp: kind === 'shield' ? 3 : 0, armor: kind === 'brute' ? 1 : giant ? 2 : 0, dodge: 0, blockAt: -1 };
     rig.root.scale.setScalar(scale);
-    rig.root.position.set(x, 15, z);
+    rig.root.position.set(x, -2.2 * scale, z);
     rig.root.rotation.y = e.yaw;
     scene.add(rig.root);
     enemies.push(e);
@@ -533,6 +576,26 @@
     e.arm = has('foreR') ? 'R' : has('foreL') ? 'L' : null;
     if (!e.arm && !e.armless) { e.armless = true; e.range = Math.min(e.range, 1.25 * e.scale); e.dmg = Math.round(e.dmg * 0.6); }
   }
+  // The Tree does not only stamp. Roots break out of the ground under the ronin, a ring showing where a moment before; and it calls straw
+  // dolls up out of the ground to keep him busy.
+  function treeActs(e) {
+    if (!e.rootAt) { e.rootAt = S.time + 3; e.callAt = S.time + 7; }
+    if (S.time >= e.rootAt) {
+      e.rootAt = S.time + (e.down ? 2.4 : 3.6);
+      const n = e.armor < 2 ? 3 : 1; // the more of its bark is gone, the more roots at once
+      for (let k = 0; k < n; k++) {
+        const g = rnd() * 6.28, off = k ? 2.6 + rnd() * 1.5 : 0, tx = P.x + P.vx * 0.45 + Math.cos(g) * off, tz = P.z + P.vz * 0.45 + Math.sin(g) * off;
+        TRAILS.add({ p: [tx, 0.07, tz], f: [1, 0, 0], s: [0, 0, 1], a0: -Math.PI, a1: Math.PI, r0: 1.9, r1: 2.2, T: 0.25, hold: 0.55 + k * 0.12, fade: 0.12, colA: [0.6, 2.2, 0.5], colB: [0.1, 0.5, 0.1], flame: 0, gain: 1.1 });
+        booms.push({ x: tx, z: tz, at: S.time + 0.85 + k * 0.12, r: 2.2, root: true, dmg: 14 });
+      }
+    }
+    if (S.time >= e.callAt) { e.callAt = S.time + 11; if (enemies.filter((o) => !o.dead).length < 6) for (let k = 0; k < 3; k++) spawnIdol('imp'); }
+  }
+  // the one who leads a pack of strong spirits: larger, quicker, and it takes one blow more than its kind
+  function crown(e) {
+    e.elite = true; e.scale *= 1.22; e.rad *= 1.22; e.dmg = Math.round(e.dmg * 1.3); e.speed *= 1.1; e.xp *= 2; e.armor += 1;
+    e.rig.root.scale.setScalar(e.scale); e.rig.root.position.y = -2.2 * e.scale;
+  }
   // a blow on the ground: dust flies out in a ring and the wanderer is hurt if he stands inside it
   function quake(x, z, radius, dmg) {
     SFX.quake(); S.shake = Math.max(S.shake, 0.85);
@@ -540,7 +603,7 @@
     if (!P.dead && Math.hypot(P.x - x, P.z - z) < radius) hurt(dmg, x, z);
   }
   // the light each kind carries, as it shows in their blades and in what flies off them
-  const LIGHTS = { grunt: [2.6, 0.2, 0.4], imp: [2.4, 2.0, 0.3], thrower: [0.3, 2.2, 2.6], brute: [2.6, 1.0, 0.15], colossus: [2.6, 0.3, 2.2], shield: [0.5, 2.6, 1.0], ninja: [2.6, 0.3, 2.2], bomber: [2.8, 0.5, 0.1] };
+  const LIGHTS = { grunt: [2.6, 0.2, 0.4], imp: [2.4, 2.0, 0.3], thrower: [0.3, 2.2, 2.6], brute: [2.6, 1.0, 0.15], colossus: [2.4, 1.6, 0.3], shield: [0.5, 2.6, 1.0], ninja: [2.6, 0.3, 2.2], bomber: [0.7, 2.6, 0.4] };
   // ---- bolts: what a gunner fires. Straight and fast; a cut through one kills it, and a guard sends it back to whoever fired it
   const bolts = [], boltGeo = new T.BoxGeometry(0.07, 0.07, 0.8);
   function fireBolt(e) {
@@ -604,17 +667,18 @@
     S.kick = 1;
   }
   function updateIdols(dt) {
-    for (let i = booms.length - 1; i >= 0; i--) if (S.time >= booms[i].at) { const b = booms[i]; booms.splice(i, 1); boom(b.x, b.z); }
+    for (let i = booms.length - 1; i >= 0; i--) if (S.time >= booms[i].at) { const b = booms[i]; booms.splice(i, 1); boom(b); }
     for (const e of enemies) {
       if (e.dead) continue;
       e.t += dt; e.cool = Math.max(0, e.cool - dt); e.dodge = Math.max(0, e.dodge - dt);
+      if (e.kind === 'colossus' && e.state !== 'rise' && !P.dead && !e.dummy && S.mode === 'play') treeActs(e);
       const dx = P.x - e.x, dz = P.z - e.z, dist = Math.hypot(dx, dz) || 1e-3, giant = e.kind === 'colossus';
       let turn = 0, go = 0;
       const want = Math.atan2(dx, dz);
       let da = want - e.yaw; da = Math.atan2(Math.sin(da), Math.cos(da));
       if (e.state === 'rise') {
         const k = Math.min(1, e.t / e.riseT);
-        if (!e.down) e.rig.root.position.y = 15 * (1 - k * k); // it falls out of the dark above and lands hard
+        if (!e.down) { e.rig.root.position.y = -2.2 * e.scale * (1 - k) * (1 - k); if (rnd() < dt * 30) { const g = rnd() * 6.28; DUST.add(e.x + Math.cos(g) * 0.4 * e.scale, 0.1, e.z + Math.sin(g) * 0.4 * e.scale, Math.cos(g) * 2, 0.4 + rnd(), Math.sin(g) * 2, 0.3, 0.34, 0.3, 0.22, 0.4 * e.scale, 0.6, 2.4, -0.2); } } // it comes up out of the ground
         if (k >= 1 || e.down) {
           e.state = 'chase'; e.t = 0;
           if (!e.down) { e.rig.root.position.y = 0; if (giant) quake(e.x, e.z, 3.4, 20); else { SFX.thud(4 * e.scale); S.shake = Math.max(S.shake, 0.16 * e.scale); for (let i = 0; i < 8; i++) { const g = rnd() * 6.28; DUST.add(e.x + Math.cos(g) * 0.3, 0.1, e.z + Math.sin(g) * 0.3, Math.cos(g) * 3.5, 0.3 + rnd() * 0.5, Math.sin(g) * 3.5, 0.3, 0.34, 0.52, 0.22, 0.4 * e.scale, 0.6, 2.4, -0.2); } } }
@@ -660,7 +724,7 @@
       if (e.down && e.rig.root.position.y > e.dropTo) { // legs gone: the rest comes down
         e.vy -= 26 * dt;
         e.rig.root.position.y = Math.max(e.dropTo, e.rig.root.position.y + e.vy * dt);
-        if (e.rig.root.position.y <= e.dropTo) { quake(e.x, e.z, 3.2, 18); e.state = 'stagger'; e.t = 0; }
+        if (e.rig.root.position.y <= e.dropTo) { quake(e.x, e.z, 3.2, 18); if (e.state !== 'rise') { e.state = 'stagger'; e.t = 0; } }
       }
       e.yaw += clamp(da, -turn * dt, turn * dt);
       const sp = go * e.speed;
@@ -769,7 +833,7 @@
     const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
     clash(e.x + fx * 0.5, 1.2 * e.scale, e.z + fz * 0.5, LIGHTS.shield, 12);
     e.x -= fx * 0.3; e.z -= fz * 0.3;
-    if (e.shieldHp <= 0) { shed(e, 'shield'); e.state = 'stagger'; e.t = 0; blaze(e.x + fx * 0.5, 1.0, e.z + fz * 0.5, 6, 0.7, 5); S.kick = Math.max(S.kick, 0.6); }
+    if (e.shieldHp <= 0) { shed(e, 'shield'); if (e.state !== 'rise') { e.state = 'stagger'; e.t = 0; } blaze(e.x + fx * 0.5, 1.0, e.z + fz * 0.5, 6, 0.7, 5); S.kick = Math.max(S.kick, 0.6); }
   }
   // gone from under the blade and behind the wanderer, already swinging; it cannot do this again for a while, nor in the middle of its own blow
   function blink(e) {
@@ -787,29 +851,56 @@
   function shedArmor(e) {
     if (S.time - e.blockAt < 0.12) return;
     e.blockAt = S.time; e.armor--;
-    shed(e, 'plate');
+    shed(e, e.kind === 'colossus' && e.armor === 0 ? 'plate2' : 'plate'); // the Tree has bark under its bark
     clash(e.x, 1.3 * e.scale, e.z, LIGHTS.brute, 16); SFX.thud(6);
-    e.state = 'stagger'; e.t = 0; S.kick = Math.max(S.kick, 0.6);
+    if (e.state !== 'rise') { e.state = 'stagger'; e.t = 0; } S.kick = Math.max(S.kick, 0.6);
   }
-  // it goes off: fire in every direction, the wanderer hurt if he is still near, and whatever stood near cut down with it
-  function boom(x, z) {
-    blaze(x, 0.6, z, 16, 1.5, 12); fireRing(x, z, 1.4, 9, 1.5, 0.7, 0); fireRing(x, z, 2.7, 14, 1.0, 0.6, 0.05);
-    for (let i = 0; i < 20; i++) { const g = rnd() * 6.28; DUST.add(x, 0.15, z, Math.cos(g) * 9, 0.5 + rnd() * 1.5, Math.sin(g) * 9, 0.3, 0.34, 0.52, 0.28, 0.6, 0.8, 2.6, -0.2); }
-    SFX.erupt(); SFX.quake(); S.shake = Math.max(S.shake, 0.8); S.flash = Math.max(S.flash, 0.5);
-    if (!P.dead && Math.hypot(P.x - x, P.z - z) < 3.0) hurt(KINDS.bomber.dmg, x, z);
+  // Something goes off at a spot. What: b.root, roots breaking out of the ground, which only hurt the ronin; b.friendly, fire of his own
+  // making, which cuts the spirits round it and leaves him alone; otherwise marsh gas, which does both. b.only: the one kind it touches.
+  function boom(b) {
+    const x = b.x, z = b.z, r = b.r || 3.0;
+    if (b.root) {
+      for (let i = 0; i < 8; i++) { const g = rnd() * 6.28, rr = rnd() * r * 0.8, px = x + Math.cos(g) * rr, pz = z + Math.sin(g) * rr; STREAKS.add(px, 0.05, pz, px + Math.cos(g) * 0.5, 2.0 + rnd() * 1.8, pz + Math.sin(g) * 0.5, 0.2, 0.55, 0.07, [0.5, 1.5, 0.35]); }
+      for (let i = 0; i < 14; i++) { const g = rnd() * 6.28; DUST.add(x, 0.15, z, Math.cos(g) * 6, 0.5 + rnd() * 1.5, Math.sin(g) * 6, 0.3, 0.34, 0.3, 0.28, 0.55, 0.8, 2.6, -0.2); }
+      SFX.slam(); S.shake = Math.max(S.shake, 0.4);
+      if (!P.dead && Math.hypot(P.x - x, P.z - z) < r) hurt(b.dmg || 14, x, z);
+      return;
+    }
+    const soft = !!b.friendly;
+    blaze(x, 0.6, z, soft ? 9 : 16, soft ? 1.0 : 1.5, soft ? 6 : 12); fireRing(x, z, r * 0.5, soft ? 6 : 9, soft ? 1.0 : 1.5, 0.6, 0);
+    if (!soft) fireRing(x, z, r * 0.9, 14, 1.0, 0.6, 0.05);
+    for (let i = 0; i < (soft ? 8 : 20); i++) { const g = rnd() * 6.28; DUST.add(x, 0.15, z, Math.cos(g) * 9, 0.5 + rnd() * 1.5, Math.sin(g) * 9, 0.3, 0.34, 0.52, 0.28, 0.6, 0.8, 2.6, -0.2); }
+    if (soft) { SFX.swing(true); S.shake = Math.max(S.shake, 0.3); } else { SFX.erupt(); SFX.quake(); S.shake = Math.max(S.shake, 0.8); S.flash = Math.max(S.flash, 0.5); }
+    if (!soft && !P.dead && Math.hypot(P.x - x, P.z - z) < r) hurt(KINDS.bomber.dmg, x, z);
     const killed = S.kills;
     let made = 0;
+    S.inBoom = (S.inBoom || 0) + 1; // what falls to this does not set off a blaze of its own
     for (const en of enemies.slice()) {
-      if (en.dead || en.state === 'rise' || Math.hypot(en.x - x, en.z - z) > 3.0 + en.rad) continue;
+      if (en.dead || en.state === 'rise' || (b.only && en.kind !== b.only) || Math.hypot(en.x - x, en.z - z) > r + en.rad) continue;
       const g = rnd() * 6.28, n = new T.Vector3(Math.cos(g) * 0.3, 1, Math.sin(g) * 0.3).normalize();
       made += cutIdol(en, { n, d: n.x * en.x + n.y * 1.0 * Math.min(en.scale, 1.6) + n.z * en.z, u: new T.Vector3(en.x - x, 0.4, en.z - z).normalize(), pierce: true }, () => true);
     }
+    S.inBoom--;
+    if (made) scored(made, killed);
+  }
+  // something heavy that was cut loose comes down: whoever stands under it is finished
+  function crush(b) {
+    const r = Math.min(b.radius, 2.4) * 0.75 + 0.4, killed = S.kills;
+    let made = 0;
+    for (const en of enemies.slice()) {
+      if (en.dead || en.state === 'rise' || en.kind === 'colossus' || Math.hypot(en.x - b.x, en.z - b.z) > r + en.rad) continue;
+      const n = new T.Vector3((rnd() - 0.5) * 0.4, 1, (rnd() - 0.5) * 0.4).normalize();
+      made += cutIdol(en, { n, d: n.x * en.x + n.y * 0.8 * Math.min(en.scale, 1.6) + n.z * en.z, u: new T.Vector3(1, 0, 0), pierce: true }, () => true);
+    }
+    for (let i = 0; i < 16; i++) { const g = rnd() * 6.28; DUST.add(b.x, 0.15, b.z, Math.cos(g) * 7, 0.5 + rnd() * 1.5, Math.sin(g) * 7, 0.3, 0.34, 0.3, 0.28, 0.6, 0.8, 2.6, -0.2); }
+    SFX.slam(); S.shake = Math.max(S.shake, 0.5);
     if (made) scored(made, killed);
   }
   function cutIdol(e, job, want) {
     const world = bake(e.rig), n = job.n;
     const res = GEO.cutSet(world, n.x, n.y, n.z, job.d, S.time, (p) => want(p.c[0], p.c[1], p.c[2], p.r), CUT);
     if (!res) return 0;
+    if (e.state === 'rise' && !e.down && e.t < e.riseT * 0.65) return 0; // still mostly under the ground: there is nothing yet to cut
     if (S.time - e.blockAt < 0.12 && !job.pierce) return 0; // the blow that broke its wall or stripped its armour does no more than that, however many edges it has
     if (e.kind === 'ninja' && e.dodge <= 0 && !job.pierce && !e.dummy && (e.state === 'chase' || e.state === 'recover')) { blink(e); return 0; }
     if (e.shieldHp > 0 && !job.pierce) { // a blow from in front lands on the wall
@@ -839,7 +930,7 @@
       for (const b of e.rig.list) { const list = keep.get(b); if (list.length !== b.pieces.length || list.some((p, i) => p !== b.pieces[i])) { b.pieces = list; MODELS.rebuild(b); if (LEGS.indexOf(b.name) >= 0) legsHit = true; } }
       res.groups.forEach((g, gi) => { if (gi !== home) { loosen(g.map((i) => pieces[i]), job, vel, spin, false, null); made++; } });
       refreshArms(e);
-      e.state = 'stagger'; e.t = 0;
+      if (e.state !== 'rise') { e.state = 'stagger'; e.t = 0; }
       if (e.kind === 'colossus' && !e.down && legsHit) made += bringDown(e);
     } else {
       for (const p of pieces) for (const f of p.faces) if (f.cap >= GEO.PERM) f.cap = S.time; // the fire in the eyes goes out
@@ -850,14 +941,15 @@
       S.slowT = Math.max(S.slowT, e.kind === 'colossus' ? 1.1 : P.slowKill);
       if (S.mode === 'play' && !S.queue.length && !enemies.some((o) => !o.dead)) S.slowT = Math.max(S.slowT, 0.55); // the last one of a wave falls slowly
       killFx(e);
+      if (e.kind === 'imp') booms.push({ x: e.x, z: e.z, at: S.time + 0.22, r: 2.3, friendly: true, only: 'imp' }); // straw catches from straw: a pack of them goes up one after another
+      if (P.boon.pyre && !S.inBoom) booms.push({ x: e.x, z: e.z, at: S.time + 0.15, r: 2.0, friendly: true });
       if (e.kind === 'bomber') { // what it carried is lit: a ring shows how far it will reach
         booms.push({ x: e.x, z: e.z, at: S.time + (e.fused ? 0.05 : 0.5) });
         TRAILS.add({ p: [e.x, 0.08, e.z], f: [1, 0, 0], s: [0, 0, 1], a0: -Math.PI, a1: Math.PI, r0: 2.7, r1: 3.0, T: 0.02, hold: 0.4, fade: 0.15, colA: LIGHTS.bomber, colB: [0.9, 0.1, 0.02], flame: 0, gain: 1.2 });
       }
       if (!P.dead) P.hp = Math.min(P.maxHp, P.hp + P.leech);
-      gainXp(e.xp);
-      if (!P.over) S.ult = Math.min(1, S.ult + e.xp * 0.03);
-      if (e.kind === 'colossus') { banner('Колосс повержен'); S.shake = 0.9; }
+      if (!P.over) S.ult = Math.min(1, S.ult + e.xp * 0.03 * (P.boon.ultFast ? 1.6 : 1));
+      if (e.kind === 'colossus') { S.shake = 0.9; for (const o of enemies) if (!o.dead && o !== e) booms.push({ x: o.x, z: o.z, at: S.time + 0.3 + rnd() * 0.6, r: 1.0, friendly: true }); } // what it called up goes with it
     }
     return made;
   }
@@ -876,7 +968,7 @@
     for (const p of b.chest.pieces) { const w = GEO.xf(p, b.chest.matrixWorld.elements); if (w) for (let i = 1; i < w.pts.length; i += 3) low = Math.min(low, w.pts[i]); }
     e.down = true; e.vy = 0; e.dropTo = e.rig.root.position.y - (isFinite(low) ? low : 0);
     e.range = 4.3; e.speed = 0; e.wind = 0.85;
-    banner('Колосс упал');
+    banner('Древо рухнуло');
     return made;
   }
   function cutBody(b, job, want) {
@@ -895,6 +987,7 @@
       return 1;
     }
     const spin = [b.wx, b.wy, b.wz], solid = b.solid || null, anchored = b.anchored;
+    if (b.fuel) booms.push({ x: b.x, z: b.z, at: S.time + 0.08, r: 2.7, friendly: true }); // a stone lantern cut open: its fire is out
     removeBody(b);
     let made = 0;
     for (const g of res.groups) {
@@ -977,6 +1070,7 @@
       fireLine(P.x + fx * 0.9, P.z + fz * 0.9, P.x + fx * far, P.z + fz * far, 10, 1.5, 0.6, 0.16, 0.5);
       SCORCH.add(P.x + fx * (far + 0.9) / 2, P.z + fz * (far + 0.9) / 2, far / 2, 0.55, 4, 1, fx, fz);
       blaze(gx, 0.2, gz, 6, 0.9, 6);
+      if (P.boon.comboBlast) booms.push({ x: gx, z: gz, at: S.time + 0.05, r: 3.6, friendly: true });
       S.shake = Math.max(S.shake, 0.55); S.kick = Math.max(S.kick, 0.7);
     }
     cutWith(job, R);
@@ -1046,7 +1140,7 @@
   // ordinary attack, so it is light: no weight on the camera, no wall of fire behind it. tilt: how far it leans from flat, radians
   function fireWave(dx, dz, tilt) {
     const big = P.over ? 1.4 : 1, n = new T.Vector3(dz * Math.sin(tilt), Math.cos(tilt), -dx * Math.sin(tilt)), f = new T.Vector3(dx, 0, dz), sd = new T.Vector3().crossVectors(n, f);
-    const w = { x: P.x + dx * 0.8, z: P.z + dz * 0.8, y: 1.15, ax: dx, az: dz, d: 0, max: 6.5 * big, speed: 21, half: 2.3 * big, top: 3.2, kills: S.kills, flames: 2, tail: 0, trail: null };
+    const w = { x: P.x + dx * 0.8, z: P.z + dz * 0.8, y: 1.15, ax: dx, az: dz, d: 0, max: (P.boon.waveBig ? 10 : 6.5) * big, speed: 21, half: (P.boon.waveBig ? 2.9 : 2.3) * big, top: 3.2, kills: S.kills, flames: 2, tail: 0, trail: null };
     w.jobs = [{ n, d: n.x * w.x + n.y * 1.15 + n.z * w.z, u: f }];
     w.trail = crescent({ x: w.x, y: 1.15, z: w.z }, f, sd, -1.15, 1.15, 1.5 * big, 2.7 * big, 0.05, { hold: 9, fade: 0.2, gain: 0.85, flame: Math.max(style.flame, 0.6), follow: () => [w.x - w.ax * 1.9 * big, 1.15, w.z - w.az * 1.9 * big] });
     waves.push(w);
@@ -1084,14 +1178,15 @@
 
   // ---- techniques: two are worn at a time, chosen in the arsenal
   const ABIL = {
-    storm: { name: 'Тысяча срезов', short: 'Срезы', text: 'Исчезаешь и появляешься там, где курсор, хоть через пол-арены: всё вокруг той точки изрублено раньше, чем успело упасть', cd: 14 },
+    storm: { name: 'Тысяча срезов', short: 'Срезы', text: 'Исчезаешь и появляешься там, где курсор, хоть через пол-арены: всё вокруг той точки изрублено раньше, чем успело упасть', cd: 11 },
     spin: { name: 'Вихрь', short: 'Вихрь', text: 'Огненный смерч: пять оборотов, врагов тянет под клинок, срезы идут на всех высотах, в конце удар в землю. Во время вихря можно бежать', cd: 3.5 },
-    iai: { name: 'Удар сквозь', short: 'Сквозь', text: 'Проносишься насквозь. Всё распадается, когда клинок входит в ножны', cd: 9 },
+    iai: { name: 'Удар сквозь', short: 'Сквозь', text: 'Проносишься насквозь. Всё распадается, когда клинок входит в ножны', cd: 7 },
     guard: { name: 'Отражение', short: 'Щит', text: 'Огненное колесо перед тобой: удары отбиты, выстрелы летят обратно в стрелка, а всё, что подошло ближе трёх метров, изрублено', cd: 7 },
     fan: { name: 'Веер дисков', short: 'Веер', text: 'Пять дисков огня расходятся веером, сами доворачивают на ближайших врагов и режут всё на пути', cd: 5 },
-    leap: { name: 'Удар с неба', short: 'Прыжок', text: 'Прыжок к цели и удар сверху: звезда срезов во все стороны', cd: 8 },
+    leap: { name: 'Удар с неба', short: 'Прыжок', text: 'Прыжок к цели и удар сверху: звезда срезов во все стороны', cd: 7 },
   };
-  const COOL = false; // cooldowns are switched off for now: a technique is ready again as soon as the last one is over. true brings them back
+  const COOL = true; // false switches every cooldown off and keeps the ultimate charged: for trying things out
+  const cdOf = (id) => ABIL[id].cd * (id === 'iai' && P.boon.iaiFast ? 0.5 : 1);
   const ABIL_IDS = Object.keys(ABIL), waves = [], mouse = { x: 0, y: 0, seen: false };
   for (const id of ABIL_IDS) P.cd[id] = 0;
   // where a technique is pointed: at the mouse, or with fingers at the nearest idol, or else straight ahead
@@ -1133,7 +1228,7 @@
     const [ax, az] = aimDir();
     P.yaw = Math.atan2(ax, az); P.lunge = null; P.sw = null; P.dash = 0; P.queue = null; P.kx = P.kz = 0;
     const a = P.act = { id, t: 0, ax, az, x0: P.x, z0: P.z, made: 0, kills: S.kills, hidden: false, pose: null, slow: null, step: 0 };
-    P.cd[id] = COOL ? ABIL[id].cd : 0; P.invul = Math.max(P.invul, 1.5); P.stance = 1; P.front = 1;
+    P.cd[id] = COOL ? cdOf(id) : 0; P.invul = Math.max(P.invul, 1.5); P.stance = 1; P.front = 1;
     if (id === 'storm') {
       // the middle of it: the nearest idol in front, or a spot a few steps ahead
       const mg = mouseGround(), md = mg ? Math.hypot(mg[0] - P.x, mg[1] - P.z) : 0, far = Math.min(md, 22); // at the cursor, if there is one, however far
@@ -1141,7 +1236,7 @@
       let bd = mg ? 2.2 : 4.4;
       for (const e of enemies) { if (e.dead) continue; const d = Math.hypot(e.x - cx, e.z - cz); if (d < bd) { bd = d; a.c = [e.x, Math.min(1.7, 1.05 * e.scale), e.z]; } }
       if (!a.c) a.c = [cx, 1.1, cz];
-      a.slow = 0.04; a.cuts = 12; a.next = 0.13;
+      a.slow = 0.04; a.cuts = P.boon.stormMore ? 20 : 12; a.R = P.boon.stormMore ? 4.5 : 3.3; a.next = 0.13;
       SFX.focus(true);
     } else if (id === 'spin') {
       a.pose = 'spin'; a.spin = 0; a.free = true; a.move = 0.85;
@@ -1159,17 +1254,17 @@
       P.x = a.x1; P.z = a.z1; a.pose = 'sheath'; a.sheath = 0; a.slow = 0.03;
       SFX.dash(); SFX.focus(true);
     } else if (id === 'guard') {
-      a.pose = 'guard'; a.free = true; a.next = 0;
+      a.pose = 'guard'; a.free = true; a.next = 0; a.T = P.boon.guardLong ? 2.8 : 1.6; if (P.boon.guardLong) a.move = 1;
       FLARES.add(P.x, 1.3, P.z, style.trailA, 7, 1.6, 14, P);
       SFX.parry(); SFX.dash();
     } else if (id === 'fan') {
       const pv = new T.Vector3(P.x, 1.2, P.z), f = new T.Vector3(ax, 0, az), up = new T.Vector3(0, 1, 0), sd = new T.Vector3(az, 0, -ax);
       P.sw = { t: 0, T: 0.1, pv, f, s: sd, a0: -1.4, a1: 1.4, turn: 1, heavy: false };
       crescent(pv, f, sd, -1.4, 1.4, 0.4, 1.6, 0.1);
-      [-0.44, -0.22, 0, 0.22, 0.44].forEach((off, i) => { // five discs, each on edge and each leaning its own way
-        const c = Math.cos(off), sn = Math.sin(off), dx = ax * c - az * sn, dz = az * c + ax * sn, lean = (i - 2) * 0.3 + 0.1;
+      (P.boon.fanMore ? [-0.72, -0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54, 0.72] : [-0.44, -0.22, 0, 0.22, 0.44]).forEach((off, i, all) => { // discs, each on edge and each leaning its own way
+        const c = Math.cos(off), sn = Math.sin(off), dx = ax * c - az * sn, dz = az * c + ax * sn, lean = (i - (all.length - 1) / 2) * 1.5 / all.length + 0.1;
         const n = new T.Vector3(dz * Math.cos(lean), Math.sin(lean), -dx * Math.cos(lean)), fd = new T.Vector3(dx, 0, dz), sx = new T.Vector3().crossVectors(n, fd);
-        const w = { x: P.x + dx * 0.9, z: P.z + dz * 0.9, y: 1.1, ax: dx, az: dz, d: 0, max: 16, speed: 26, half: 1.15, top: 3.4, kills: S.kills, flames: 1, tail: 0.09, trail: null, burn: 0.8, home: 3.2, lean };
+        const w = { x: P.x + dx * 0.9, z: P.z + dz * 0.9, y: 1.1, ax: dx, az: dz, d: 0, max: 16, speed: 26, half: 1.15, top: 3.4, kills: S.kills, flames: 1, tail: 0.09, trail: null, burn: 0.8, home: 3.2, lean, ret: !!P.boon.fanReturn };
         w.jobs = [{ n, d: n.x * w.x + n.y * 1.1 + n.z * w.z, u: fd }];
         w.trail = crescent({ x: w.x, y: 1.1, z: w.z }, fd, sx, -Math.PI, Math.PI, 0.12, 0.95, 0.04, { hold: 9, fade: 0.2, gain: 1.6, follow: () => [w.x, w.y, w.z] });
         waves.push(w);
@@ -1202,9 +1297,9 @@
         const n = new T.Vector3(nx / l, ny / l, nz / l), u = new T.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.6, rnd() - 0.5);
         u.addScaledVector(n, -u.dot(n)).normalize();
         const px = c[0] + (rnd() - 0.5) * 0.9, py = Math.max(0.25, c[1] + (rnd() - 0.5) * 0.9), pz = c[2] + (rnd() - 0.5) * 0.9;
-        const want = (x, y, z, r) => { const dx = x - c[0], dy = y - c[1], dz = z - c[2], lim = 3.3 + r * 0.5; return dx * dx + dy * dy + dz * dz < lim * lim; };
+        const want = (x, y, z, r) => { const dx = x - c[0], dy = y - c[1], dz = z - c[2], lim = a.R + r * 0.5; return dx * dx + dy * dy + dz * dz < lim * lim; };
         CUT.minPiece = 1.4e-3; // crumbs smaller than a fist are left alone, or there would be thousands
-        a.made += cutAll({ n, d: n.x * px + n.y * py + n.z * pz, u, pierce: true }, want, c[0], c[2], 3.3);
+        a.made += cutAll({ n, d: n.x * px + n.y * py + n.z * pz, u, pierce: true }, want, c[0], c[2], a.R);
         CUT.minPiece = 2.5e-4;
         STREAKS.add(px - u.x * 4.4, py - u.y * 4.4, pz - u.z * 4.4, px + u.x * 4.4, py + u.y * 4.4, pz + u.z * 4.4, 0.1, 0.5, 0.045, style.trailA);
         for (const o of [-1.4, 0, 1.4]) fire(px + u.x * o, Math.max(0.05, py + u.y * o - 0.3), pz + u.z * o, 0.8, 0.5, { gain: 1.1 });
@@ -1219,7 +1314,7 @@
       }
       if (a.landed) {
         a.sheath = (a.t - a.from) / 0.42;
-        if (!a.clicked && a.t >= a.from + 0.45) { a.clicked = true; a.slow = null; SFX.sheath(); SFX.erupt(); S.flash = 1; S.kick = 1; S.shake = Math.max(S.shake, 0.7); blaze(c[0], 0.6, c[2], 14, 1.3, 11); fireRing(c[0], c[2], 2.3, 12, 1.4, 0.8, 0.03); fire(c[0], 0.03, c[2], 3.6, 0.7, { gain: 1.3, keep: true }); if (a.made) scored(a.made, a.kills); }
+        if (!a.clicked && a.t >= a.from + 0.45) { a.clicked = true; a.slow = null; SFX.sheath(); SFX.erupt(); S.flash = 1; S.kick = 1; if (P.boon.stormLeech && !P.dead) P.hp = Math.min(P.maxHp, P.hp + 5 * (S.kills - a.kills)); S.shake = Math.max(S.shake, 0.7); blaze(c[0], 0.6, c[2], 14, 1.3, 11); fireRing(c[0], c[2], 2.3, 12, 1.4, 0.8, 0.03); fire(c[0], 0.03, c[2], 3.6, 0.7, { gain: 1.3, keep: true }); if (a.made) scored(a.made, a.kills); }
         if (a.t >= a.from + 0.7) endAct();
       }
     } else if (a.id === 'spin') {
@@ -1240,7 +1335,8 @@
         for (const e of enemies) { // whatever stands near is drawn in under the blade
           if (e.dead || e.dummy || e.kind === 'colossus') continue;
           const dx = px - e.x, dz = pz - e.z, d = Math.hypot(dx, dz);
-          if (d < 8 && d > 1.7) { const pull = (2 + 6 * (1 - d / 8)) * dt; e.x += dx / d * pull; e.z += dz / d * pull; }
+          const far = P.boon.spinPull ? 13 : 8;
+          if (d < far && d > 1.7) { const pull = (2 + 6 * (1 - d / far)) * (P.boon.spinPull ? 1.6 : 1) * dt; e.x += dx / d * pull; e.z += dz / d * pull; }
         }
         const rate = dt * (TOUCH ? 50 : 80); // the fire goes round with the blade and climbs: a column of it turning about him
         for (let n = Math.floor(rate) + (rnd() < rate % 1 ? 1 : 0); n > 0; n--) {
@@ -1259,7 +1355,8 @@
         }
         if (k >= 1) { // and down: the blade goes into the ground and the fire he gathered goes out from it in rings
           a.landed = true; a.pose = 'slam'; a.free = false; P.y = 0; P.stance = 1; a.end = a.t + 0.26;
-          const [f, s] = ring(0.9, 5.0, 0.06);
+          const [f, s] = ring(0.9, P.boon.spinPull ? 6.5 : 5.0, 0.06);
+          if (P.boon.spinFire) zones.push({ x: px, z: pz, r: 2.9, until: S.time + 4, every: 0.4, next: S.time + 0.4 });
           TRAILS.add({ p: [px, 0.1, pz], f: [f.x, f.y, f.z], s: [s.x, s.y, s.z], a0: -Math.PI, a1: Math.PI, r0: 0.5, r1: 1.7, T: 0.02, hold: 0, fade: 0.5, colA: style.trailA, colB: style.trailB, flame: 1, gain: 1.6, grow: 9 });
           fireRing(px, pz, 1.5, 9, 1.7, 0.75, 0); fireRing(px, pz, 3.2, 15, 1.25, 0.65, 0.06); fireRing(px, pz, 4.8, 20, 0.9, 0.55, 0.13);
           fire(px + Math.sin(P.yaw) * 0.5, 0.03, pz + Math.cos(P.yaw) * 0.5, 3.2, 0.6, { gain: 1.3, keep: true });
@@ -1286,6 +1383,7 @@
         }
         fireLine(x0, z0, a.x1, a.z1, Math.ceil(L * 1.7), 1.6, 0.8, 0.13, 0.7); // the whole path he took goes up
         for (let i = 0; i < 4; i++) SCORCH.add(lerp(x0, a.x1, (i + 0.5) / 4), lerp(z0, a.z1, (i + 0.5) / 4), L / 8 + 0.2, 0.8, 4.5, 1, a.ax, a.az);
+        if (P.boon.iaiWall) zones.push({ x0, z0, x1: a.x1, z1: a.z1, half: 1.3, until: S.time + 4, every: 0.35, next: S.time + 0.35 });
         FLARES.add((x0 + a.x1) / 2, 1.3, (z0 + a.z1) / 2, style.trailA, 9, 0.6, 18);
         SFX.sheath(); SFX.erupt(); S.flash = 1; S.shake = Math.max(S.shake, 0.6);
         if (made) scored(made, a.kills);
@@ -1315,7 +1413,7 @@
         const made = cutAll({ n, d: n.x * cx + n.y * 1.15 + n.z * cz, u: new T.Vector3(fx, 0.25, fz).normalize() }, want, px, pz, 3.4);
         if (made) { scored(made, a.kills); a.kills = S.kills; stoke(made); }
       }
-      if (a.t >= 1.6) endAct();
+      if (a.t >= a.T) { if (P.boon.guardBurst) booms.push({ x: P.x, z: P.z, at: S.time, r: 4.6, friendly: true }); endAct(); }
     } else if (a.id === 'fan') {
       if (a.t >= 0.2) endAct();
     } else if (a.id === 'leap') {
@@ -1325,14 +1423,14 @@
         if (a.t - (a.gt || 0) > 0.07) { a.gt = a.t; GHOSTS.add(bake(P.rig), style.ghost, 0.25); }
         if (k >= 1) { // he comes down blade first, and the ground around the place opens in a star
           a.landed = true; a.pose = null; P.y = 0; P.stance = 1; keepIn();
-          const px = P.x, pz = P.z, base = rnd() * 3.14, want = (x, y, z, r) => { if (y - r * 0.3 > 3.6) return false; const dx = x - px, dz = z - pz, lim = 3.5 + r * 0.5; return dx * dx + dz * dz < lim * lim; };
+          const px = P.x, pz = P.z, base = rnd() * 3.14, want = (x, y, z, r) => { if (y - r * 0.3 > 3.6) return false; const dx = x - px, dz = z - pz, lim = (P.boon.leapQuake ? 5.4 : 3.5) + r * 0.5; return dx * dx + dz * dz < lim * lim; };
           const out = (x, z) => { const dx = x - px, dz = z - pz, l = Math.hypot(dx, dz) || 1; return [dx / l * 1.3, 0.6, dz / l * 1.3]; };
           // one flat cut that reaches everyone around him, then the star that breaks them up
           const flat = new T.Vector3(Math.cos(base) * 0.1, 1, Math.sin(base) * 0.1).normalize();
-          let made = cutAll({ n: flat, d: flat.x * px + flat.y * 1.0 + flat.z * pz, u: new T.Vector3(1, 0, 0), uAt: out }, want, px, pz, 3.6);
+          let made = cutAll({ n: flat, d: flat.x * px + flat.y * 1.0 + flat.z * pz, u: new T.Vector3(1, 0, 0), uAt: out }, want, px, pz, P.boon.leapQuake ? 5.5 : 3.6);
           for (let i = 0; i < 4; i++) {
             const g = base + i * Math.PI / 4, n = new T.Vector3(Math.cos(g), 0.08, Math.sin(g)).normalize(), lx = -Math.sin(g), lz = Math.cos(g);
-            made += cutAll({ n, d: n.x * px + n.y * 1.0 + n.z * pz, u: new T.Vector3(lx, 0, lz), uAt: out }, want, px, pz, 3.6);
+            made += cutAll({ n, d: n.x * px + n.y * 1.0 + n.z * pz, u: new T.Vector3(lx, 0, lz), uAt: out }, want, px, pz, P.boon.leapQuake ? 5.5 : 3.6);
             STREAKS.add(px - lx * 3.8, 0.12, pz - lz * 3.8, px + lx * 3.8, 0.12, pz + lz * 3.8, 0.14, 0.5, 0.05, style.trailA);
           }
           TRAILS.add({ p: [px, 0.1, pz], f: [1, 0, 0], s: [0, 0, 1], a0: -Math.PI, a1: Math.PI, r0: 0.4, r1: 1.4, T: 0.02, hold: 0, fade: 0.45, colA: style.trailA, colB: style.trailB, flame: style.flame, gain: 1.4, grow: 8 });
@@ -1342,6 +1440,7 @@
           fire(px, 0.03, pz, 3.8, 0.65, { gain: 1.35, keep: true });
           for (let i = 0; i < 4; i++) { const g = base + i * Math.PI / 4, lx = -Math.sin(g), lz = Math.cos(g); fireLine(px, pz, px + lx * 3.8, pz + lz * 3.8, 5, 1.0, 0.5, 0.1, 0.2); fireLine(px, pz, px - lx * 3.8, pz - lz * 3.8, 5, 1.0, 0.5, 0.1, 0.2); }
           SCORCH.add(px, pz, 4.2, 4.2, 5.5, 1); FLARES.add(px, 1.5, pz, style.trailA, 12, 0.7, 18);
+          if (P.boon.leapQuake) booms.push({ x: px, z: pz, at: S.time + 0.3, r: 5.4, friendly: true });
           SFX.quake(); SFX.erupt(); S.flash = 0.9; S.kick = 1; S.shake = Math.max(S.shake, 0.9);
           if (made) scored(made, a.kills);
           a.end = a.t + 0.26;
@@ -1359,7 +1458,13 @@
     for (let i = waves.length - 1; i >= 0; i--) {
       const w = waves[i], len = w.speed * dt, x0 = w.x, z0 = w.z;
       if (len <= 0) continue;
-      if (w.home) { // a disc bends toward the nearest synth in front of it, a little at a time
+      if (w.back) { // on its way home: straight at him, wherever he has got to
+        const hx = P.x - w.x, hz = P.z - w.z, hd = Math.hypot(hx, hz);
+        if (hd < 1.3) { TRAILS.stop(w.trail); waves.splice(i, 1); continue; }
+        w.ax = hx / hd; w.az = hz / hd;
+        const n = new T.Vector3(w.az * Math.cos(w.lean), Math.sin(w.lean), -w.ax * Math.cos(w.lean));
+        w.jobs[0] = { n, d: n.x * w.x + n.y * 1.1 + n.z * w.z, u: new T.Vector3(w.ax, 0, w.az) };
+      } else if (w.home) { // a disc bends toward the nearest spirit in front of it, a little at a time
         let best = null, bd = 9;
         for (const e of enemies) { if (e.dead) continue; const ex = e.x - w.x, ez = e.z - w.z, d = Math.hypot(ex, ez); if (d < bd && d > 0.3 && (ex * w.ax + ez * w.az) / d > 0.7) { bd = d; best = e; } }
         if (best) {
@@ -1395,13 +1500,13 @@
         }
       }
       for (let k = 0; k < w.flames; k++) { const o = (rnd() - 0.5) * w.half * 1.8; flame(w.x + w.az * o, 0.3 + rnd() * (w.saw ? 4 : 1.6), w.z - w.ax * o); }
-      if (w.d >= w.max || Math.hypot(w.x, w.z) > ARENA + 8) { TRAILS.stop(w.trail); waves.splice(i, 1); }
+      if (w.d >= w.max || Math.hypot(w.x, w.z) > ARENA + 8) { if (w.ret && !w.back) { w.back = true; w.d = 0; w.max = 60; } else { TRAILS.stop(w.trail); waves.splice(i, 1); } }
     }
   }
   // ---- the ultimate: filled by kills, then spent all at once
   const ULTS = {
     over: { name: 'Перегрузка', short: 'Мощь', text: 'Восемь секунд клинок вдвое длиннее, каждый удар идёт тремя срезами и почти без пауз' },
-    saw: { name: 'Неоновая пила', short: 'Пила', text: 'Диск света в два роста катится вперёд и шинкует всё в коридоре на кубики' },
+    saw: { name: 'Огненная пила', short: 'Пила', text: 'Диск огня в два роста катится вперёд и шинкует всё в коридоре на кубики' },
   };
   function useUlt() {
     if (S.ult < 1 || P.act || P.dead || S.paused || S.choosing || (S.mode !== 'play' && !S.arsenal)) return false;
@@ -1423,7 +1528,7 @@
       w.trail = crescent({ x: w.x, y: w.y, z: w.z }, { x: 0, y: 1, z: 0 }, f, -Math.PI, Math.PI, 1.25, 3.05, 0.12, { hold: 30, fade: 0.4, gain: 1.7, flame: 1, follow: () => [w.x, w.y, w.z] });
       waves.push(w);
       SFX.wave();
-      banner('Неоновая пила');
+      banner('Огненная пила');
     }
     return true;
   }
@@ -1460,42 +1565,157 @@
     blaze(P.x, 0.8, P.z, 12, 1.2, 9);
     SFX.fall();
     S.mode = 'dead'; S.slowT = 1.2;
-    if (S.wave > S.best) { S.best = S.wave; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ } }
-    setTimeout(() => {
-      if (S.mode !== 'dead') return;
-      const box = $('deadStats'), t = Math.floor(S.playT || 0);
-      box.textContent = '';
-      for (const [v, label] of [[S.wave, 'Волна'], [S.level, 'Уровень'], [S.kills, 'Сражено'], [S.parts, 'Кусков'], [Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), 'Время'], [S.best || S.wave, 'Рекорд, волна']]) {
-        const d = document.createElement('div'), n = document.createElement('b'), l = document.createElement('span');
-        n.textContent = v; l.textContent = label; d.append(n, l); box.append(d);
-      }
-      show('dead');
-    }, 1500);
+    setTimeout(() => { if (S.mode === 'dead' && !S.won) tally(false); }, 1500);
   }
 
-  // ---- waves
-  function startWave(n) {
-    S.wave = n; S.next = 0;
-    const count = { grunt: Math.min(2 + n, 8), imp: n >= 2 ? Math.min(2 + (n - 1) * 2, 14) : 0, thrower: n >= 3 ? Math.min(Math.floor((n - 1) / 2), 4) : 0, brute: n >= 4 ? Math.min(Math.floor((n - 2) / 2), 4) : 0,
-      shield: n >= 2 ? Math.min(Math.floor(n / 2), 4) : 0, bomber: n >= 3 ? Math.min(1 + Math.floor((n - 3) / 2), 5) : 0, ninja: n >= 4 ? Math.min(1 + Math.floor((n - 4) / 3), 4) : 0 };
-    S.queue = [];
-    for (const k in count) for (let i = 0; i < count[k]; i++) S.queue.splice(Math.floor(rnd() * (S.queue.length + 1)), 0, k);
-    const giants = n % 5 === 0 ? n / 5 : 0;
-    for (let i = 0; i < giants; i++) S.queue.push('colossus'); // taken from the end, so the colossus rises first
-    S.spawnT = 0.9;
-    banner(giants ? 'Волна ' + n + ': колосс' : 'Волна ' + n);
-    SFX.gong();
+  // ---- fire that stays: a turning column, a burning line. Whatever stands in it is cut again and again until it burns out
+  const zones = [];
+  function updateZones(dt) {
+    for (let i = zones.length - 1; i >= 0; i--) {
+      const z = zones[i];
+      if (S.time >= z.until) { zones.splice(i, 1); continue; }
+      const rate = dt * (z.r ? 26 : 22);
+      for (let n = Math.floor(rate) + (rnd() < rate % 1 ? 1 : 0); n > 0; n--) {
+        if (z.r) { const g = rnd() * 6.28, rr = rnd() * z.r, cx = Math.cos(g), cz = Math.sin(g); fire(z.x + cx * rr, rnd() * rnd() * 1.6, z.z + cz * rr, 0.8 + rnd() * 1.2, 0.4, { vx: -cz * 3, vy: 2 + rnd() * 2, vz: cx * 3, ux: -cz * 0.5, uy: 0.86, uz: cx * 0.5 }); }
+        else { const k = rnd(); fire(lerp(z.x0, z.x1, k) + (rnd() - 0.5) * z.half, 0.03, lerp(z.z0, z.z1, k) + (rnd() - 0.5) * z.half, 0.8 + rnd() * 0.9, 0.5, { keep: true }); }
+      }
+      if (S.time < z.next) continue;
+      z.next = S.time + z.every;
+      const killed = S.kills;
+      let made = 0;
+      if (z.r) {
+        const g = rnd() * 6.28, n = new T.Vector3(Math.cos(g) * 0.15, 1, Math.sin(g) * 0.15).normalize(), h = 0.5 + rnd() * 1.3;
+        const want = (x, y, zz, r) => { if (y - r * 0.3 > 3.2) return false; const dx = x - z.x, dz = zz - z.z, lim = z.r + r * 0.5; return dx * dx + dz * dz < lim * lim; };
+        made = cutAll({ n, d: n.x * z.x + n.y * h + n.z * z.z, u: new T.Vector3(1, 0, 0), uAt: (x, zz) => { const dx = x - z.x, dz = zz - z.z, l = Math.hypot(dx, dz) || 1; return [-dz / l, 0.3, dx / l]; } }, want, z.x, z.z, z.r + 0.1);
+      } else {
+        const L = Math.hypot(z.x1 - z.x0, z.z1 - z.z0) || 0.01, ux = (z.x1 - z.x0) / L, uz = (z.z1 - z.z0) / L, tilt = (rnd() - 0.5) * 0.9, n = new T.Vector3(-uz * Math.sin(tilt), Math.cos(tilt), ux * Math.sin(tilt));
+        made = cutAll({ n, d: n.x * z.x0 + n.y * (0.6 + rnd()) + n.z * z.z0, u: new T.Vector3(ux, 0, uz) }, strip(z.x0, z.z0, ux, uz, L, z.half, 3.2), (z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, L / 2 + z.half + 0.3);
+      }
+      if (made) scored(made, killed);
+    }
   }
-  function updateWaves(dt) {
+
+  // ---- the run: one act, a chain of clearings. Each is fought clear, its lantern lights, a reward is taken, and one of two gates is chosen.
+  const LAST = 9; // the clearing where the Tree waits
+  const COST = { grunt: 1, imp: 0.55, thrower: 1.6, shield: 1.9, bomber: 1.3, ninja: 2.3, brute: 2.7 }; // what each kind takes out of a clearing's budget
+  const FROM = { grunt: 1, imp: 1, shield: 2, thrower: 3, bomber: 3, ninja: 4, brute: 5 };                 // and the clearing it is first met in
+  const REWARD = { boon: ['Дар', 'новая сила для одного из приёмов'], temper: ['Закалка', 'клинок и тело станут крепче'], heal: ['Лечение', 'раны затянутся'] };
+  const tagOf = (o) => (o.type === 'boss' ? ['Древо', 'хозяин этого леса'] : o.type === 'rest' ? ['Святилище', 'тишина и лечение'] : o.type === 'elite' ? ['Сильные духи', 'бой тяжелее; в награду дар и лечение'] : REWARD[o.reward]);
+  // who comes at him in a clearing, in the groups they come in
+  function compose(n, type) {
+    if (type === 'rest') return [];
+    if (type === 'boss') return [['colossus']];
+    if (n === 1) return [['grunt', 'grunt', 'grunt'], ['imp', 'imp', 'imp', 'imp', 'grunt']]; // the first is always the same, and gentle
+    const pool = Object.keys(COST).filter((k) => FROM[k] <= n), groups = n < 3 ? 2 : 3, budget = (5 + n * 2.1) * (type === 'elite' ? 1.45 : 1), out = [];
+    for (let g = 0; g < groups; g++) {
+      const lead = pool[Math.floor(rnd() * pool.length)], list = []; // each group leans on one kind, so it reads as a pack and not a mix
+      let left = budget / groups;
+      while (left > 0.4 && list.length < 12) {
+        let k = rnd() < 0.55 ? lead : pool[Math.floor(rnd() * pool.length)];
+        if (COST[k] > left + 0.5) k = left >= 0.9 ? 'grunt' : 'imp';
+        list.push(k); left -= COST[k];
+      }
+      out.push(list);
+    }
+    return out;
+  }
+  // the two ways on from a clearing: what kind of clearing each leads to, and what it pays
+  function plan(d) {
+    if (d >= LAST) { const b = { type: 'boss', reward: 'none' }; return [b, b]; }
+    const pay = () => { const r = rnd(); return r < 0.5 ? 'boon' : r < 0.85 ? 'temper' : 'heal'; };
+    const a = { type: 'fight', reward: pay() };
+    let b;
+    if (d === 5 || d === 8) b = { type: 'rest', reward: 'heal' }; // a place to rest is always on offer half way, and before the end
+    else if (d >= 3 && rnd() < 0.4) b = { type: 'elite', reward: 'boon' };
+    else do { b = { type: 'fight', reward: pay() }; } while (b.reward === a.reward);
+    return rnd() < 0.5 ? [a, b] : [b, a];
+  }
+  function setGates(exits) {
+    S.exits = exits;
+    GATES.forEach((g, i) => {
+      const o = exits && i < 2 ? exits[i] : null, c = SIGN[o ? (o.type === 'fight' ? o.reward : o.type) : 'none'];
+      if (g.sign) g.sign.material.color.setRGB(c[0], c[1], c[2]);
+      const el = $('gate' + i);
+      if (el) { el.hidden = !o; if (o) { const t = tagOf(o); el.firstChild.textContent = t[0]; el.lastChild.textContent = t[1]; } }
+    });
+  }
+  function lightBeacon(on) {
+    BEACON.lit = on; BEACON.next = 0;
+    if (on) { blaze(BEACON.x, 2.1, BEACON.z, 12, 1.2, 0); FLARES.add(BEACON.x, 2.6, BEACON.z, style.trailA, 10, 0.8, 24); SFX.erupt(); }
+  }
+  function enterRoom(n, opt) {
+    S.room = n; S.type = opt.type; S.reward = opt.reward;
+    clearWorld();
+    buildProps(opt.type === 'boss' ? 'boss' : opt.type === 'rest' ? 'shrine' : ['cedars', 'grove', 'yard'][(n + (opt.type === 'elite' ? 1 : 0)) % 3]);
+    waves.length = 0; zones.length = 0; swipe = null;
+    if (P.act) endAct();
+    Object.assign(P, { x: 0, z: ARENA - 4.5, yaw: Math.PI, yawS: Math.PI, snap: true, vx: 0, vz: 0, kx: 0, kz: 0, lunge: null, dash: 0, sw: null, queue: null, y: 0 });
+    P.invul = Math.max(P.invul, 1.2);
+    camAt.set(P.x, 1, P.z); camVel.set(0, 0, 0); SWEEP.gap();
+    S.groups = compose(n, opt.type); S.queue = []; S.nextAt = 0; S.spawnT = 1.0;
+    lightBeacon(false); setGates(null);
+    if (opt.type === 'rest') { S.phase = 'cleared'; S.rewardAt = S.real + 1.3; lightBeacon(true); banner('Святилище'); }
+    else { S.phase = 'fight'; S.queue = S.groups.shift().slice().reverse(); banner(opt.type === 'boss' ? 'Древо' : opt.type === 'elite' ? 'Поляна ' + n + ': сильные духи' : 'Поляна ' + n); }
+    if (n > S.best) { S.best = n; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ } }
+    SFX.gong(); hudKey = '';
+  }
+  function roomCleared() {
+    S.phase = 'cleared'; S.rewardAt = S.real + 1.2; S.slowT = Math.max(S.slowT, 0.5);
+    lightBeacon(true);
+    banner(S.type === 'boss' ? 'Древо повержено' : 'Поляна очищена');
+  }
+  // the reward of a clearing comes when it is won, and at no other time
+  function giveReward() {
+    if (S.type === 'boss') { win(); return; }
+    const mend = (k) => { if (!P.dead) P.hp = Math.min(P.maxHp, P.hp + P.maxHp * k); hudKey = ''; };
+    if (S.type === 'rest') { mend(0.5); openGates(); return; }
+    if (S.type === 'elite') mend(0.2);
+    if (S.reward === 'heal') { mend(0.45); banner('Раны затянулись'); openGates(); return; }
+    S.phase = 'reward'; openChoice(S.reward);
+  }
+  function openGates() { S.phase = 'open'; setGates(plan(S.room + 1)); SFX.gong(); }
+  function leave(i) { S.phase = 'leave'; S.trans = { t: 0, to: S.exits[i], done: false }; SFX.dash(); }
+  function tally(won) {
+    const box = $('deadStats'), t = Math.floor(S.playT || 0), gifts = Object.keys(P.boon).length;
+    $('endA').textContent = won ? 'Лес' : 'Клинок'; $('endB').textContent = won ? 'пройден' : 'остыл';
+    box.textContent = '';
+    for (const [v, label] of [[won ? LAST + '/' + LAST : S.room + '/' + LAST, 'Поляна'], [gifts, 'Даров'], [S.kills, 'Сражено'], [S.parts, 'Кусков'], [Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), 'Время'], [S.best > LAST ? 'лес пройден' : S.best, 'Рекорд']]) {
+      const d = document.createElement('div'), n = document.createElement('b'), l = document.createElement('span');
+      n.textContent = v; l.textContent = label; d.append(n, l); box.append(d);
+    }
+    show('dead');
+  }
+  function win() {
+    S.won = true; S.mode = 'dead'; S.phase = 'won'; S.focusOn = false; $('abils').hidden = true;
+    S.best = LAST + 1; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ }
+    banner('Лес пройден'); SFX.gong();
+    setTimeout(() => { if (S.won && S.mode === 'dead') tally(true); }, 2200);
+  }
+  function updateRoom(dt) {
     if (S.mode !== 'play') return;
     let alive = 0, load = 0;
     for (const e of enemies) if (!e.dead) { alive++; load += e.kind === 'imp' ? 0.5 : e.kind === 'colossus' ? 3 : 1; }
     for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i].dead) enemies.splice(i, 1);
-    if (S.queue.length) {
-      S.spawnT -= dt;
-      if (S.spawnT <= 0 && load < (TOUCH ? 8 : 11)) { const k = S.queue.pop(); spawnIdol(k); S.spawnT = k === 'imp' ? 0.2 + rnd() * 0.25 : 0.5 + rnd() * 0.5; }
-    } else if (!alive && !S.next) { S.next = S.time + 2.6; P.hp = Math.min(P.maxHp, P.hp + 25); banner('Тишина'); }
-    if (S.next && S.time >= S.next) startWave(S.wave + 1);
+    if (S.sandbox || P.dead) return; // sandbox: nothing comes and nothing is counted; for trying things out
+    if (S.phase === 'fight') {
+      if (S.queue.length) {
+        S.spawnT -= dt;
+        if (S.spawnT <= 0 && load < (TOUCH ? 8 : 11)) {
+          const k = S.queue.pop(), e = spawnIdol(k);
+          if (k === 'colossus') { e.x = 0; e.z = -5; e.rig.root.position.set(e.x, -2.2 * e.scale, e.z); e.yaw = 0; }
+          else if (S.type === 'elite' && !S.groups.length && !S.queue.length) crown(e); // the last to come is their leader
+          S.spawnT = k === 'imp' ? 0.2 + rnd() * 0.25 : 0.45 + rnd() * 0.45;
+        }
+      } else if (!alive) {
+        if (!S.groups.length) roomCleared();
+        else if (!S.nextAt) S.nextAt = S.time + 0.9;
+        else if (S.time >= S.nextAt) { S.nextAt = 0; S.queue = S.groups.shift().slice().reverse(); S.spawnT = 0.1; }
+      }
+    } else if (S.phase === 'cleared') {
+      if (S.real >= S.rewardAt && S.slowT <= 0 && S.stop <= 0 && !P.act) giveReward();
+    } else if (S.phase === 'open' && !S.trans && !P.act) {
+      for (let i = 0; i < 2; i++) if (Math.hypot(P.x - GATES[i].ix, P.z - GATES[i].iz) < 2.8) { leave(i); break; }
+    }
   }
   let bannerT = 0;
   function banner(text) { const el = $('banner'); el.textContent = text; el.classList.add('on'); bannerT = S.real + 1.7; }
@@ -1642,14 +1862,16 @@
     S.paused = on; swipe = null; stick = null; showStick();
     for (const k in keys) keys[k] = false;
     S.focusHeld = false;
-    if (on) $('pauseLine').textContent = 'Волна ' + S.wave + ' · уровень ' + S.level + ' · сражено ' + S.kills;
+    if (on) { const gifts = BOONS.filter((b) => P.boon[b.id]).map((b) => b.name); $('pauseLine').textContent = 'Поляна ' + S.room + ' из ' + LAST + ' · сражено ' + S.kills + (gifts.length ? ' · дары: ' + gifts.join(', ') : ''); }
     show(on ? 'pause' : null);
   }
-  function bestLine() { $('bestLine').textContent = S.best ? 'Рекорд: волна ' + S.best : 'Первый забег впереди'; }
+  function bestLine() { $('bestLine').textContent = S.best > LAST ? 'Лес пройден' : S.best ? 'Рекорд: поляна ' + S.best + ' из ' + LAST : 'Первый забег впереди'; }
   function toTitle() {
-    clearWorld(); buildProps(); resetUps(); newHero();
-    waves.length = 0; P.over = 0; katana.visible = true;
-    Object.assign(S, { mode: 'title', paused: false, choosing: false, choice: null, pending: 0, arsenal: false, demoQ: null, focusOn: false, scale: 1, slowT: 0, stop: 0, queue: [], next: 0, ult: 0, flash: 0 });
+    S.room = 0; S.trans = null; S.won = false; S.phase = 'title';
+    clearWorld(); buildProps('cedars'); resetUps(); newHero();
+    waves.length = 0; zones.length = 0; P.over = 0; katana.visible = true;
+    lightBeacon(false); setGates(null); $('fade').style.opacity = 0;
+    Object.assign(S, { mode: 'title', paused: false, choosing: false, choice: null, arsenal: false, demoQ: null, focusOn: false, scale: 1, slowT: 0, stop: 0, queue: [], groups: [], ult: 0, flash: 0 });
     $('hud').hidden = true; $('abils').hidden = true; $('levelup').hidden = true; $('hint').classList.add('gone'); $('banner').classList.remove('on');
     bestLine(); show('title');
   }
@@ -1698,14 +1920,14 @@
   }
   function begin(fixedSeed) {
     SFX.start();
-    clearWorld(); buildProps(); resetUps(); newHero();
-    waves.length = 0; for (const id of ABIL_IDS) P.cd[id] = 0;
+    resetUps(); newHero();
+    for (const id of ABIL_IDS) P.cd[id] = 0;
     P.over = 0; S.ult = 0;
     katana.visible = true; $('abils').hidden = false;
-    Object.assign(S, { arsenal: false, demoQ: null, flash: 0, xp: 0, level: 1, need: 8, pending: 0, choosing: false, choice: null, mode: 'play', time: 0, scale: 1, stop: 0, slowT: 0, focusOn: false, focusLock: false, wave: 0, queue: [], next: 0, kills: 0, parts: 0, paused: false, hurtK: 0, cutOnce: false });
+    Object.assign(S, { arsenal: false, demoQ: null, flash: 0, choosing: false, choice: null, mode: 'play', time: 0, scale: 1, stop: 0, slowT: 0, focusOn: false, focusLock: false, room: 0, phase: 'fight', groups: [], queue: [], exits: null, trans: null, sandbox: false, won: false, kills: 0, parts: 0, paused: false, hurtK: 0, cutOnce: false });
     seed = typeof fixedSeed === 'number' ? fixedSeed : (Date.now() & 0xffffff) | 1; focusBtn = false;
-    show(null); $('levelup').hidden = true; $('hud').hidden = false; $('hint').classList.remove('gone'); S.playT = 0;
-    startWave(1);
+    show(null); $('levelup').hidden = true; $('hud').hidden = false; $('hint').classList.remove('gone'); $('fade').style.opacity = 0; S.playT = 0;
+    enterRoom(1, { type: 'fight', reward: 'boon' }); // the first clearing always pays a gift
   }
 
   // ---- the arsenal: the style of the blade and the two techniques worn, kept between visits
@@ -1746,7 +1968,7 @@
     fill($('optStyle'), STYLES, LOAD.style, (id) => { LOAD.style = id; applyLoad(true); demo('style'); }, 'aboutStyle', '');
     fill($('optUlt'), Object.keys(ULTS).map((id) => Object.assign({ id }, ULTS[id])), LOAD.ult, (id) => { LOAD.ult = id; applyLoad(true); demo('ult'); }, 'aboutUlt', '');
     // the techniques are not chosen, they are all there: this shelf is for reading about them and trying them
-    fill($('optTech'), ORDER.map((id, i) => Object.assign({ id, key: KEY_NAMES[i] }, ABIL[id])), null, (id) => demo(ORDER.indexOf(id)), 'aboutTech', 'Все шесть всегда с тобой. Наведи, чтобы прочитать; нажми, чтобы увидеть на синтете.');
+    fill($('optTech'), ORDER.map((id, i) => Object.assign({ id, key: KEY_NAMES[i] }, ABIL[id])), null, (id) => demo(ORDER.indexOf(id)), 'aboutTech', 'Все шесть всегда с тобой. Наведи, чтобы прочитать; нажми, чтобы увидеть на духе.');
   }
   // the bar at the bottom: a chip for each technique with its key, and one for the ultimate
   function buildBar() {
@@ -1850,6 +2072,7 @@
       if (b.anchored) continue;
       if (!b.asleep) { b.mesh.position.set(b.x, b.y, b.z); b.mesh.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]); b.restAt = 0; }
       else if (!b.restAt) b.restAt = S.time;
+      if (b.hit > 3 && b.vol > 0.6 && !b.crushed && !b.anchored) { b.crushed = true; crush(b); }
       if (b.hit > 2.4) { SFX.thud(b.hit * Math.min(1, 0.3 + b.vol * 30)); if (b.hit > 4.5 && b.vol > 0.008 && rnd() < 0.7) DUST.add(b.x, 0.1, b.z, (rnd() - 0.5) * 1.6, 0.4 + rnd() * 0.5, (rnd() - 0.5) * 1.6, 0.3, 0.34, 0.52, 0.18, 0.28 + b.radius * 0.4, 0.7, 2, -0.2); }
       b.hit = 0;
       if (b.gone) continue;
@@ -1896,14 +2119,13 @@
   const hud = { hp: $('hp'), focus: $('focus'), xp: $('xp'), level: $('level'), wave: $('wave'), kills: $('kills'), parts: $('parts') };
   let hudKey = '';
   function updateHud() {
-    const key = [P.ultId, Math.round(S.ult * 50), !!P.over, Math.round(P.heat * 40), ORDER.map((id) => Math.ceil(P.cd[id] * 10)).join('.'), Math.round(P.hp), P.maxHp, Math.round(P.focus * 50), S.xp, S.level, S.wave, S.kills, S.parts, S.focusOn, focusBtn].join();
+    const key = [P.ultId, Math.round(S.ult * 50), !!P.over, Math.round(P.heat * 40), ORDER.map((id) => Math.ceil(P.cd[id] * 10)).join('.'), Math.round(P.hp), P.maxHp, Math.round(P.focus * 50), S.room, S.kills, S.parts, S.focusOn, focusBtn].join();
     if (key === hudKey) return;
     hudKey = key;
     hud.hp.style.transform = 'scaleX(' + clamp(P.hp / P.maxHp, 0, 1) + ')';
     hud.focus.style.transform = 'scaleX(' + clamp(P.focus, 0, 1) + ')';
     $('heat').style.transform = 'scaleX(' + clamp(P.heat, 0, 1) + ')'; $('heat').classList.toggle('full', P.heat > 0.97);
-    hud.xp.style.transform = 'scaleX(' + clamp(S.xp / S.need, 0, 1) + ')';
-    hud.level.textContent = S.level; hud.wave.textContent = S.wave; hud.kills.textContent = S.kills; hud.parts.textContent = S.parts;
+    hud.wave.textContent = S.room + '/' + LAST; hud.kills.textContent = S.kills; hud.parts.textContent = S.parts;
     for (let k = 0; k < ORDER.length; k++) { const id = ORDER[k], cd = P.cd[id]; $('abilName' + k).textContent = ABIL[id].short; $('abilCd' + k).style.transform = 'scaleY(' + clamp(cd / ABIL[id].cd, 0, 1) + ')'; $('abil' + k).classList.toggle('wait', cd > 0); }
     $('abilNameU').textContent = ULTS[P.ultId].short; $('abilCdU').style.transform = 'scaleY(' + (1 - clamp(S.ult, 0, 1)) + ')'; $('abilU').classList.toggle('wait', S.ult < 1); $('abilU').classList.toggle('ready', S.ult >= 1); document.body.classList.toggle('over', !!P.over);
     document.body.classList.toggle('focus', S.focusOn);
@@ -1951,6 +2173,12 @@
   function step(dtR) {
     if (S.choosing) return; // the world waits while a lesson is chosen
     S.real += dtR;
+    if (S.trans) { // through a gate: the picture goes dark, the next clearing is set out in the dark, and it comes back
+      const tr = S.trans; tr.t += dtR;
+      if (!tr.done && tr.t >= 0.4) { tr.done = true; enterRoom(S.room + 1, tr.to); }
+      $('fade').style.opacity = tr.t < 0.4 ? tr.t / 0.4 : Math.max(0, 1 - (tr.t - 0.4) / 0.45);
+      if (tr.t >= 0.85) { S.trans = null; $('fade').style.opacity = 0; }
+    }
     if (S.mode === 'play' && !P.dead) S.playT += dtR;
     const fight = S.mode === 'play' && !P.dead && enemies.some((e) => !e.dead) ? 1 : 0;
     if (fight !== S.heat) { S.heat = fight; SFX.music(fight); }
@@ -1992,7 +2220,7 @@
       updateBolts(dt);
       if (!P.dead) poseHero(dtR);
       updateIdols(dt);
-      updateWaves(dt);
+      updateRoom(dt); updateZones(dt);
     } else poseHero(dtR);
     updateBodies(dt);
     if (S.real - P.heatAt > 1.3) P.heat = Math.max(0, P.heat - dtR * 0.2); // left alone, the fire dies back down
@@ -2012,12 +2240,23 @@
     grade.uniforms.ab.value = CALM_MOTION ? 0.0015 : 0.0022 + S.shake * S.shake * 0.02 * (OPT.shake / 100) + (OPT.flash ? S.flash * 0.012 : 0) + S.focusK * 0.003;
     grade.uniforms.uT.value = S.real % 10;
     W.step(dtR, camAt.x, camAt.z);
+    // the lantern of the clearing burns once the clearing is won, and so do the gates that have opened
+    BEACON.light.intensity = BEACON.lit ? 3.2 + 0.5 * Math.sin(S.real * 19) + 0.3 * Math.sin(S.real * 47) : 0;
+    if ((BEACON.lit || S.exits) && S.real >= BEACON.next) {
+      BEACON.next = S.real + 0.22;
+      if (BEACON.lit) { fire(BEACON.x + (rnd() - 0.5) * 0.3, 1.9, BEACON.z + (rnd() - 0.5) * 0.3, 1.0 + rnd() * 0.5, 0.6, { keep: true, gain: 1.1 }); if (rnd() < 0.5) fire(BEACON.x, 3.2, BEACON.z, 0.6 + rnd() * 0.4, 0.5, { keep: true }); }
+      if (S.exits) for (let i = 0; i < 2; i++) { const g = GATES[i], k = rnd() < 0.5 ? -2.6 : 2.6; fire(g.x + Math.cos(g.a) * k, 6.5, g.z + Math.sin(g.a) * k, 0.9 + rnd() * 0.5, 0.55, { keep: true }); }
+    }
+    for (let i = 0; i < 2; i++) { // what stands written over an open gate, kept on the screen so that it also says which way to go
+      const el = $('gate' + i);
+      if (!el || el.hidden) continue;
+      pj.set(GATES[i].x, 7.8, GATES[i].z).project(camera);
+      el.style.transform = 'translate(' + clamp((pj.x * 0.5 + 0.5) * vw, 150, vw - 150).toFixed(1) + 'px,' + clamp((0.5 - pj.y * 0.5) * vh, 96, vh - 150).toFixed(1) + 'px) translate(-50%, -100%)';
+    }
     const at = S.mode === 'play' && !P.dead ? mouseGround() : null;
     reticle.visible = !!at;
     if (at) { reticle.position.set(at[0], 0.05, at[1]); reticle.scale.setScalar(1 + 0.08 * Math.sin(S.real * 6)); }
     if (bannerT && S.real > bannerT) { $('banner').classList.remove('on'); bannerT = 0; }
-    // a new lesson is offered between waves, never in the middle of a fight
-    if (S.pending > 0 && S.mode === 'play' && !P.dead && S.slowT <= 0 && S.stop <= 0 && !S.queue.length && !enemies.some((e) => !e.dead)) openChoice();
     if (!COOL && S.mode === 'play') S.ult = 1; // with cooldowns off the ultimate is always charged too
     updateHud();
     drawInk(dtR);
@@ -2025,9 +2264,9 @@
 
   // the title screen shows the place with a few things to look at
   buildBar();
-  buildProps(); resetUps(); newHero(); applyLoad(false); applyOpt(false); bestLine(); show('title');
+  buildProps('cedars'); resetUps(); newHero(); applyLoad(false); applyOpt(false); bestLine(); show('title');
   P.rig.root.visible = true;
   resize();
-  window.__game = { renderer, S, P, bodies, enemies, slash, tapSlash, begin, step, camera, spawnIdol, dash, hurt, gainXp, choose, applyUps, UPS, KINDS, FIRES, SWEEP, COOL, show, pause, toTitle, OPT, applyOpt, reticle, useAbility, useUlt, cast: (id) => useAbility(ORDER.indexOf(id)), ORDER, arsenal, ABIL, ULTS, STYLES, LOAD, applyLoad, waves, bolts, W, noMouse: () => { mouse.seen = false; }, frame: () => composer.render(), setFocus: (v) => { focusBtn = v; }, canvas };
+  window.__game = { renderer, S, P, bodies, enemies, slash, tapSlash, begin, step, camera, spawnIdol, dash, hurt, choose, enterRoom, openChoice, GATES, BEACON, BOONS, LAST, zones, booms, applyUps, UPS, KINDS, FIRES, SWEEP, COOL, show, pause, toTitle, OPT, applyOpt, reticle, useAbility, useUlt, cast: (id) => useAbility(ORDER.indexOf(id)), ORDER, arsenal, ABIL, ULTS, STYLES, LOAD, applyLoad, waves, bolts, W, noMouse: () => { mouse.seen = false; }, frame: () => composer.render(), setFocus: (v) => { focusBtn = v; }, canvas };
   requestAnimationFrame((t) => { last = t; frame(t); });
 })();

@@ -28,34 +28,34 @@ const MODELS = (function () {
   }
   function dispose(rig) { for (const b of rig.list) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh = null; } }
 
-  // A synth: armour over a frame, a visor that glows, a blade of light in the right hand. core pieces are the ones it cannot go on without.
-  // kind: grunt (red, a katana), imp (small, yellow, a short blade in each hand), thrower (cyan, a gun), brute (orange, a long heavy blade),
-  // colossus (magenta and brass; its legs are not vital, so it can be felled and finished on the ground)
+  // A spirit of the forest. Each is a body of some stuff (wood, straw, paper, stone) with plates of another over it, a face with two eyes that
+  // burn in its own colour, and something in its hand. core pieces are the ones it cannot go on without.
+  // kind: grunt (a wooden idol with a blade), imp (a straw doll, small, a sickle in each hand), thrower (a paper lantern spirit that shoots),
+  // shield (a stone guardian behind a slab), ninja (a fox with two blades), bomber (a bog bloater with a sac of marsh gas on its back),
+  // brute (a tengu in lacquer), colossus (the Tree: bark over bark, antlers of branches; its legs are not vital, so it can be felled)
   function synth(kind) {
     const brute = kind === 'brute', giant = kind === 'colossus', imp = kind === 'imp', gunner = kind === 'thrower', shield = kind === 'shield', ninja = kind === 'ninja', bomber = kind === 'bomber';
-    const armour = brute ? 17 : giant ? 22 : ninja ? 16 : bomber ? 9 : 0, plate = giant ? 18 : shield ? 19 : ninja ? 0 : 1, inner = brute || giant ? 20 : 2, light = brute ? 25 : giant ? 24 : imp ? 21 : gunner ? 23 : shield ? 28 : ninja ? 24 : 3;
-    const shed = brute ? { plate: true } : null; // the plates a heavy synth wears over its frame come off before it can be cut down
+    const [armour, plate, inner, light] = giant ? [42, 38, 47, 25] : brute ? [54, 51, 20, 25] : imp ? [34, 39, 45, 21] : gunner ? [52, 36, 2, 23] : shield ? [43, 5, 5, 28] : ninja ? [16, 38, 2, 24] : bomber ? [40, 41, 45, 28] : [46, 42, 47, 3];
+    const shed = brute || giant ? { plate: true } : null; // what it wears over its frame comes off before it can be cut down
     const o = (col, extra) => Object.assign({ col, inner, glow: 1 }, extra || {});
     const core = { core: true }, chest = { core: true, chest: true }, legs = giant ? null : core, held = { fist: true };
     // what is in the hand, hanging from the forearm and pointing forward: grip, guard, and the blade, which is the part that counts as the weapon
     const sword = (len, wide) => [
       P(B(0.036, 0.25, 0.042, o(16)), 0, -0.4, -0.07, Math.PI / 2, 0, 0),
-      P(B(0.11, 0.022, 0.085, o(18)), 0, -0.4, 0.18, Math.PI / 2, 0, 0),
-      neon(P(B(0.018, len, wide, o(light, { taper: 0.5, taperZ: 0.45, tag: held })), 0, -0.4, 0.2, Math.PI / 2, 0, 0), 0.85),
+      P(B(0.11, 0.022, 0.085, o(38)), 0, -0.4, 0.18, Math.PI / 2, 0, 0),
+      neon(P(B(0.018, len, wide, o(light, { taper: 0.5, taperZ: 0.45, tag: held })), 0, -0.4, 0.2, Math.PI / 2, 0, 0), 0.6),
     ];
-    const gun = () => [
-      P(B(0.07, 0.36, 0.11, o(1, { tag: held })), 0, -0.36, -0.06, Math.PI / 2, 0, 0),
-      P(B(0.05, 0.14, 0.06, o(16)), 0, -0.5, -0.02),
-      neon(P(B(0.03, 0.2, 0.03, o(light)), 0, -0.325, 0.02, Math.PI / 2, 0, 0), 1.1),
+    const gun = () => [ // a staff with a lantern at its end, out of which its fire comes
+      P(B(0.04, 0.5, 0.04, o(38, { tag: held })), 0, -0.36, -0.1, Math.PI / 2, 0, 0),
+      neon(P(L([[0.04, 0], [0.07, 0.04], [0.07, 0.12], [0.04, 0.16]], o(light, { sides: 6 })), 0, -0.44, 0.3), 1.1),
     ];
     const arm = (s, hold) => {
       const hand = P(B(0.08, 0.09, 0.08, o(16, hold ? null : { tag: held })), 0, -0.38, 0);
       return [
         { name: 'arm' + s, parent: 'chest', at: [(s === 'L' ? 1 : -1) * 0.27, 0.43, 0], pieces: [
           P(B(brute ? 0.2 : 0.16, brute ? 0.11 : 0.085, brute ? 0.22 : 0.18, o(plate, { taper: 0.72, tag: shed })), 0, 0.0, 0),
-          neon(P(B(0.165, 0.016, 0.185, o(light)), 0, -0.012, 0), 0.5),
           limb(0.3, 0.062, 0.052, o(armour, { sides: 6 })),
-        ] },
+        ].concat(giant ? [P(L([[0.2, 0], [0.16, 0.08], [0.02, 0.26]], o(41, { sides: 6 })), 0, 0.06, 0)] : []) },
         { name: 'fore' + s, parent: 'arm' + s, at: [0, -0.3, 0], pieces: [
           limb(0.29, 0.05, 0.046, o(armour, { sides: 6 })),
           P(L([[0.064, 0], [0.064, 0.11]], o(plate, { sides: 6 })), 0, -0.24, 0),
@@ -71,39 +71,54 @@ const MODELS = (function () {
       { name: 'shin' + s, parent: 'thigh' + s, at: [0, -0.42, 0], pieces: [
         limb(0.34, 0.066, 0.05, o(armour, { sides: 6, tag: legs })),
         P(B(0.095, 0.24, 0.045, o(plate, { taper: 0.75 })), 0, -0.3, 0.045),
-        P(B(0.11, 0.07, 0.26, o(16)), 0, -0.4, 0.05),
+        P(giant ? L([[0.22, 0], [0.1, 0.1]], o(42, { sides: 6 })) : B(0.11, 0.07, 0.26, o(16)), 0, -0.4, giant ? 0 : 0.05), // the Tree stands on roots
       ] },
     ];
+    const eye = (sx) => neon(P(B(0.06, 0.034, 0.06, o(light)), sx * 0.055, 0.15, 0.11, 0, 0, sx * (brute || giant || ninja ? 0.3 : 0)), 1.6);
     const head = [
       L([[0.06, -0.05], [0.06, 0.06]], o(16, { sides: 6 })),
       L([[0.1, 0.03], [0.138, 0.1], [0.138, 0.2], [0.09, 0.29]], o(armour, { sides: 7, sz: 1.05, tag: core })),
-      neon(P(B(0.215, 0.036, 0.06, o(light)), 0, 0.15, 0.11), 1.4), // the visor: one slit of light across the face
-      P(B(0.26, 0.05, 0.2, o(plate, { taper: 0.85 })), 0, 0.2, -0.01),
+      eye(1), eye(-1),
     ];
-    if (brute || giant) head.push(P(L([[0.045, 0], [0, 0.3]], o(18, { sides: 5 })), 0.12, 0.24, 0.02, 0, 0, -0.55), P(L([[0.045, 0], [0, 0.3]], o(18, { sides: 5 })), -0.12, 0.24, 0.02, 0, 0, 0.55));
-    else if (!imp) head.push(P(B(0.03, 0.13, 0.17, o(plate)), 0, 0.27, -0.04));
+    if (giant) { // antlers of branches, and leaves in them
+      for (const sx of [1, -1]) {
+        head.push(P(L([[0.05, 0], [0.02, 0.42]], o(42, { sides: 5 })), sx * 0.11, 0.22, 0, 0, 0, -sx * 0.7), P(L([[0.035, 0], [0, 0.3]], o(42, { sides: 5 })), sx * 0.3, 0.44, 0, 0.2, 0, -sx * 0.1), P(L([[0.03, 0], [0, 0.26]], o(42, { sides: 5 })), sx * 0.22, 0.36, 0, -0.3, 0, -sx * 1.2));
+        head.push(P(L([[0.16, 0], [0.13, 0.05], [0, 0.2]], o(41, { sides: 6 })), sx * 0.32, 0.6, 0.02), P(L([[0.13, 0], [0, 0.18]], o(40, { sides: 6 })), sx * 0.44, 0.42, -0.03));
+      }
+      head.push(P(B(0.27, 0.07, 0.22, o(38, { taper: 0.85 })), 0, 0.2, -0.01));
+    } else if (brute) { // a tengu: a red face with a long nose, and a small black cap
+      head.push(P(B(0.24, 0.2, 0.05, o(55, { taper: 0.85 })), 0, 0.05, 0.1), P(B(0.055, 0.26, 0.055, o(55, { taper: 0.55 })), 0, 0.1, 0.12, Math.PI / 2, 0, 0), P(L([[0.06, 0], [0.045, 0.07]], o(54, { sides: 6 })), 0, 0.27, 0.04));
+    } else if (imp) head.push(P(L([[0.21, 0], [0.02, 0.15]], o(39, { sides: 7 })), 0, 0.2, 0));       // a straw hat
+    else if (gunner) head.push(neon(P(L([[0.1, 0], [0.175, 0.07], [0.175, 0.24], [0.1, 0.31]], o(light, { sides: 7 })), 0, 0.0, -0.02), 0.3)); // its head is a lantern
+    else if (shield) head.push(P(B(0.34, 0.06, 0.32, o(43)), 0, 0.27, 0), P(B(0.22, 0.05, 0.2, o(43)), 0, 0.33, 0));                // a stone cap, in two courses
+    else if (ninja) head.push(P(B(0.24, 0.17, 0.04, o(52, { taper: 0.6 })), 0, 0.02, 0.105), P(L([[0.05, 0], [0, 0.16]], o(16, { sides: 4, sz: 0.5 })), 0.08, 0.26, 0, 0, 0, -0.25), P(L([[0.05, 0], [0, 0.16]], o(16, { sides: 4, sz: 0.5 })), -0.08, 0.26, 0, 0, 0, 0.25)); // a pale mask and ears
+    else if (bomber) head.push(P(L([[0.16, 0], [0.1, 0.1]], o(41, { sides: 7 })), 0, 0.24, 0));
+    else head.push(P(B(0.25, 0.25, 0.04, o(plate, { taper: 0.9 })), 0, 0.03, 0.1), P(B(0.03, 0.13, 0.17, o(plate)), 0, 0.27, -0.04));  // the idol: a board for a face, a ridge on top
     if (imp) for (let i = 0; i < head.length; i++) head[i] = P(head[i], 0, 0, 0, 0, 0, 0, 1.35);
     const right = gunner ? gun() : sword(imp ? 0.5 : ninja ? 0.8 : bomber ? 0.4 : brute ? 1.4 : giant ? 1.5 : 0.98, brute || giant ? 0.075 : 0.045);
-    // a wall of light carried on the left arm, wide and tall enough to stand behind
+    // a slab of stone carried on the left arm, wide and tall enough to stand behind, with a sign cut in it that glows
     const wall = () => [
-      neon(P(B(0.72, 1.12, 0.035, o(light, { taper: 0.82, tag: { shield: true } })), -0.26, -0.86, 0.34), 0.42),
-      P(B(0.76, 0.05, 0.06, o(plate, { tag: { shield: true } })), -0.26, -0.88, 0.34),
+      P(B(0.74, 1.14, 0.07, o(43, { taper: 0.84, tag: { shield: true } })), -0.26, -0.87, 0.34),
+      neon(P(B(0.3, 0.5, 0.02, o(light, { taper: 0.5, tag: { shield: true } })), -0.26, -0.55, 0.385), 0.7),
       P(B(0.1, 0.1, 0.3, o(16, { tag: { shield: true } })), -0.1, -0.36, 0.16),
     ];
     const left = imp ? sword(0.5, 0.045) : ninja ? sword(0.8, 0.045) : shield ? wall() : null;
+    const extra = [];
+    if (bomber) extra.push(P(L([[0.14, 0], [0.26, 0.12], [0.26, 0.24], [0.14, 0.36]], o(40, { sides: 8, sz: 0.85 })), 0, -0.02, 0.05), neon(P(L([[0.1, 0], [0.19, 0.09], [0.19, 0.25], [0.1, 0.34]], o(28, { sides: 7 })), 0, 0.08, -0.3), 1.2)); // a swollen belly, and the sac on its back
+    if (giant) extra.push(neon(P(B(0.11, 0.17, 0.04, o(48, { taper: 0.5 })), 0, 0.16, 0.135), 1.3),                                         // the heart of the Tree, under its bark
+      P(B(0.1, 0.34, 0.3, o(42, { tag: { plate2: true } })), 0.25, 0.14, 0), P(B(0.1, 0.34, 0.3, o(42, { tag: { plate2: true } })), -0.25, 0.14, 0), P(B(0.34, 0.2, 0.08, o(42, { tag: { plate2: true } })), 0, 0.02, 0.16));
+    if (ninja) extra.push(P(L([[0.05, 0], [0.1, 0.22], [0, 0.56]], o(38, { sides: 6 })), 0, -0.04, -0.14, -2.2, 0, 0));                       // the fox's tail
     return [
       { name: 'hips', parent: null, at: [0, 0.9, 0], pieces: [
         P(B(0.32, 0.2, 0.22, o(armour, { taper: 1.06, tag: legs })), 0, -0.1, 0),
-        neon(P(L([[0.172, 0], [0.172, 0.022]], o(light, { sides: 6, sz: 0.74 })), 0, 0.085, 0), 0.5),
+        P(L([[0.172, 0], [0.172, 0.03]], o(imp || bomber ? 38 : 37, { sides: 6, sz: 0.74 })), 0, 0.08, 0),
       ] },
       { name: 'chest', parent: 'hips', at: [0, 0.09, 0], pieces: [
         L([[0.14, 0], [0.17, 0.2]], o(armour, { sides: 6, sz: 0.74, tag: core })),
         P(L([[0.17, 0], [0.25, 0.2], [0.22, 0.34]], o(armour, { sides: 6, sz: 0.7, tag: chest })), 0, 0.18, 0),
-        P(B(brute ? 0.32 : 0.27, brute ? 0.26 : 0.17, brute ? 0.08 : 0.05, o(plate, { taper: 0.78, tag: shed })), 0, brute ? 0.24 : 0.31, 0.125),
-        neon(P(B(0.15, 0.02, 0.035, o(light)), 0, 0.275, 0.16), 0.9),
-        P(B(brute ? 0.3 : 0.19, brute ? 0.28 : 0.22, brute ? 0.09 : 0.07, o(plate, { tag: shed })), 0, brute ? 0.2 : 0.25, -0.185),
-      ].concat(bomber ? [neon(P(L([[0.1, 0], [0.12, 0.05], [0.12, 0.31], [0.1, 0.36]], o(25, { sides: 7 })), 0, 0.1, -0.3), 1.3)] : []).concat([
-      ]) },
+        P(B(brute || giant ? 0.32 : 0.27, brute || giant ? 0.26 : 0.17, brute || giant ? 0.08 : 0.05, o(plate, { taper: 0.78, tag: shed })), 0, brute || giant ? 0.24 : 0.31, 0.125),
+        P(B(brute || giant ? 0.3 : 0.19, brute || giant ? 0.28 : 0.22, brute || giant ? 0.09 : 0.07, o(plate, { tag: shed })), 0, brute || giant ? 0.2 : 0.25, -0.185),
+      ].concat(extra) },
       { name: 'head', parent: 'chest', at: [0, 0.53, 0], pieces: head },
       ...arm('L', left), ...arm('R', right), ...leg('L'), ...leg('R'),
     ];
@@ -295,6 +310,14 @@ const MODELS = (function () {
         P(B(0.015, 0.3, 0.015, { col: 38, inner: 47, glow: 0.7 }), w * 0.42, 2.06, 0),
         neon(P(L([[0.1, 0], [0.17, 0.09], [0.17, 0.36], [0.1, 0.45]], { col: 48, inner: 47, glow: 0.7, sides: 7 }), w * 0.42, 1.62, 0), 0.95),
       ].map((p) => P(p, 0, 0, 0, 0, turn, 0));
+    },
+    beacon() { // the lantern of a clearing: a tall stone lantern with an open fire-box, dark until the clearing is won
+      const st = (extra) => Object.assign({ sides: 6, col: 43, inner: 5, glow: 0.8 }, extra || {});
+      const out = [L([[0.95, 0], [0.85, 0.22]], st()), P(L([[0.7, 0], [0.62, 0.2]], st()), 0, 0.22, 0), P(L([[0.3, 0], [0.24, 1.15]], st()), 0, 0.42, 0), P(L([[0.3, 0], [0.62, 0.16], [0.62, 0.26]], st()), 0, 1.57, 0)];
+      for (let k = 0; k < 6; k++) { const g = k / 6 * Math.PI * 2 + 0.52; out.push(P(B(0.1, 0.62, 0.1, { col: 43, inner: 5, glow: 0.8 }), Math.cos(g) * 0.5, 1.83, Math.sin(g) * 0.5, 0, -g, 0)); }
+      out.push(P(L([[0.2, 0], [0.26, 0.06]], st({ col: 38 })), 0, 1.83, 0)); // the bowl the fire sits in
+      out.push(P(L([[1.0, 0], [0.86, 0.12], [0.2, 0.52]], st()), 0, 2.45, 0), P(L([[0.2, 0], [0.26, 0.1], [0, 0.34]], st()), 0, 2.97, 0));
+      return out;
     },
     crate(s) { // a wooden chest bound with rope
       return [

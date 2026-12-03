@@ -3,6 +3,7 @@
 // from a few lanterns, and from whatever the blade sets burning.
 function buildWorld(scene, opt) {
   const KEY = new T.Vector3(-0.42, 0.74, -0.52).normalize();
+  const R = (opt && opt.R) || 22; // how far the clearing reaches from its middle
   const HAZE = lin(0x0d1c26);
   scene.fog = new T.Fog(HAZE, 26, 120);
   let seed = 11;
@@ -62,15 +63,22 @@ function buildWorld(scene, opt) {
     const tiers = 4;
     for (let k = 0; k < tiers; k++) { const y = h * (0.26 + 0.17 * k), rr = r * (1 - k * 0.2); near.push(GEO.place(GEO.lathe([[rr, 0], [rr * 0.82, h * 0.05], [rr * 0.12, h * 0.3]], { sides: 7, col: k % 2 ? 41 : 40 }), x, y, z, 0, rnd() * 6, 0)); }
   };
-  for (let i = 0; i < 130; i++) { const a = rnd() * Math.PI * 2, r = 43 + rnd() * rnd() * 55; cedar(Math.cos(a) * r, Math.sin(a) * r, 13 + rnd() * 16, 3 + rnd() * 2.6); }
-  // a gate on the far side of the clearing and stones that mark its edge
-  const gate = (x, z, turn) => {
-    for (const sx of [-2.6, 2.6]) near.push(GEO.place(GEO.lathe([[0.34, 0], [0.28, 6.4]], { sides: 8, col: 49 }), x + Math.cos(turn) * sx, 0, z - Math.sin(turn) * sx, 0, 0, 0));
-    near.push(GEO.place(GEO.box(7.4, 0.42, 0.5, { col: 49 }), x, 5.1, z, 0, turn, 0), GEO.place(GEO.box(8.6, 0.5, 0.7, { col: 38, taper: 1.05 }), x, 6.3, z, 0, turn, 0), GEO.place(GEO.box(9.2, 0.16, 0.9, { col: 38 }), x, 6.8, z, 0, turn, 0));
-    near.push(GEO.place(lit(GEO.box(0.9, 1.3, 0.12, { col: 48 }), 0.5), x, 5.25, z, 0, turn, 0));
-  };
-  gate(0, -41.5, 0); gate(41.5, 0, Math.PI / 2); gate(-29.3, 29.3, Math.PI / 4);
-  for (let i = 0; i < 46; i++) { const a = (i / 46) * Math.PI * 2 + rnd() * 0.08, r = 39.4 + rnd() * 1.2, s = 0.5 + rnd() * 0.9; near.push(GEO.place(GEO.lathe([[s * 0.8, 0], [s * 0.7, s * 0.5], [s * 0.2, s]], { sides: 6, col: 43 }), Math.cos(a) * r, -0.1, Math.sin(a) * r, 0, rnd() * 6, 0)); }
+  // The eye always looks north, from behind and above him, so what stands south of the clearing is never seen: it could only get between
+  // the eye and the ronin. Nothing tall is built there.
+  for (let i = 0; i < 190; i++) { const a = rnd() * Math.PI * 2, r = R + 6.5 + rnd() * rnd() * 60, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 13 + rnd() * 16, w = 3 + rnd() * 2.6; if (z < R - 3) cedar(x, z, h, w); }
+  // Three gates stand at the edge: the one he came in by, to the south, and two ways on, to the north. Stones mark the rest of the edge.
+  // a: the bearing of a gate from the middle of the clearing, measured from north
+  const gates = [-0.62, 0.62, Math.PI].map((a) => ({ a, x: Math.sin(a) * (R + 3.4), z: -Math.cos(a) * (R + 3.4) }));
+  for (const g of gates.slice(0, 2)) { // the way he came in by, to the south, is left open: a gate there would stand in front of the eye
+    const cx = Math.cos(g.a), sx = Math.sin(g.a); // the crossbar lies along (cx, sx)
+    for (const k of [-2.6, 2.6]) near.push(GEO.place(GEO.lathe([[0.34, 0], [0.28, 6.4]], { sides: 8, col: 49 }), g.x + cx * k, 0, g.z + sx * k, 0, 0, 0));
+    near.push(GEO.place(GEO.box(7.4, 0.42, 0.5, { col: 49 }), g.x, 5.1, g.z, 0, -g.a, 0), GEO.place(GEO.box(8.6, 0.5, 0.7, { col: 38, taper: 1.05 }), g.x, 6.3, g.z, 0, -g.a, 0), GEO.place(GEO.box(9.2, 0.16, 0.9, { col: 38 }), g.x, 6.8, g.z, 0, -g.a, 0));
+  }
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * Math.PI * 2 + rnd() * 0.08, r = R + 1.5 + rnd() * 1.2, st = 0.5 + rnd() * 0.9, x = Math.sin(a) * r, z = -Math.cos(a) * r;
+    if (gates.some((g) => Math.hypot(g.x - x, g.z - z) < 4.6) || (z > R * 0.6 && st > 0.8)) continue; // the way through a gate is kept clear, and nothing tall stands to the south
+    near.push(GEO.place(GEO.lathe([[st * 0.8, 0], [st * 0.7, st * 0.5], [st * 0.2, st]], { sides: 6, col: 43 }), x, -0.1, z, 0, rnd() * 6, 0));
+  }
   const forest = new T.Mesh(partGeometry(near), PART_MAT);
   scene.add(forest);
 
@@ -120,7 +128,7 @@ function buildWorld(scene, opt) {
   }
 
   // the rope round the clearing, where the forest proper begins
-  const rope = new T.Mesh(new T.RingGeometry(38.0, 38.16, 128), new T.MeshBasicMaterial({ color: new T.Color(0.5, 0.09, 0.05), fog: true }));
+  const rope = new T.Mesh(new T.RingGeometry(R, R + 0.14, 128), new T.MeshBasicMaterial({ color: new T.Color(0.5, 0.09, 0.05), fog: true }));
   rope.rotation.x = -Math.PI / 2; rope.position.y = 0.03; scene.add(rope);
 
   scene.add(new T.HemisphereLight(lin(0x4f73b8), lin(0x16242a), 0.7));
@@ -151,7 +159,7 @@ function buildWorld(scene, opt) {
   scene.add(lamp);
 
   return {
-    KEY, sun, mirror: null,
+    KEY, sun, mirror: null, R, gates,
     follow(x, z) { // the shadow box travels with the wanderer, in whole texels so shadows do not swim
       const step = 44 / 2048 * 8, fx = Math.round(x / step) * step, fz = Math.round(z / step) * step;
       sun.target.position.set(fx, 0, fz); sun.position.set(fx + KEY.x * 60, KEY.y * 60, fz + KEY.z * 60);

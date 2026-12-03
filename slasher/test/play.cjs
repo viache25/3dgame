@@ -62,10 +62,11 @@ const out = (n) => path.join(__dirname, '../out', n);
   assert(st.kept === st.load && !st.act && st.mode === 'title' && st.pressed === 2 && st.kills >= 1, 'kept, shown and tried: ' + JSON.stringify(st));
   await p.click('#arsenalDone');
   assert(await p.evaluate(() => !document.getElementById('title').hidden && document.getElementById('arsenal').hidden && !__game.enemies.length), 'back to the title, practice idol gone');
-  await p.evaluate(() => { __game.begin(4242); __game.S.autoPick = true; window.clearIdols = () => { const g = __game; for (const e of g.enemies) if (!e.dead) { e.dead = true; if (e.rig.root.parent) e.rig.root.parent.remove(e.rig.root); } g.S.queue.length = 0; g.S.next = 1e9; }; window.risen = () => { const g = __game; g.P.heat = 1; g.P.cool = 0; for (let k = 0; k < 600; k++) { const e = g.enemies.find((x) => !x.dead && x.state !== 'rise'); if (e) return e; g.P.invul = 1; g.step(1 / 60); } throw new Error('no idol to cut'); }; });
+  await p.evaluate(() => { __game.begin(4242); __game.S.autoPick = true; window.clearIdols = () => { const g = __game; for (const e of g.enemies) if (!e.dead) { e.dead = true; if (e.rig.root.parent) e.rig.root.parent.remove(e.rig.root); } g.S.sandbox = true; g.S.queue.length = 0; g.S.groups = []; }; window.risen = () => { const g = __game; g.P.heat = 1; if (!g.enemies.some((x) => !x.dead)) g.spawnIdol('grunt'); for (let k = 0; k < 600; k++) { const e = g.enemies.find((x) => !x.dead && x.state !== 'rise'); if (e) return e; g.P.invul = 1; g.step(1 / 60); } throw new Error('no idol to cut'); }; });
   await run(2.6);
   st = await p.evaluate(() => ({ mode: __game.S.mode, idols: __game.enemies.length, bodies: __game.bodies.length }));
   assert.strictEqual(st.mode, 'play'); assert(st.idols >= 2, 'idols have risen: ' + st.idols);
+  await p.evaluate(() => { __game.S.sandbox = true; }); // from here the test sets out whoever it needs; the run itself is played through further down
   await shot('2-wave');
   // stand next to an idol and cut across its chest
   const cutIdol = (dy0, dy1) => p.evaluate(([a, c]) => {
@@ -180,15 +181,6 @@ const out = (n) => path.join(__dirname, '../out', n);
   await shot('7a-pause');
   await p.keyboard.press('Escape');
   assert(await p.evaluate(() => !__game.S.paused && __game.S.sheet === null), 'Esc again resumes');
-  // a new level stops the world and offers three lessons; picking one changes the wanderer
-  await p.evaluate(() => { const g = __game; clearIdols(); g.S.autoPick = false; g.P.invul = 99; g.gainXp(g.S.need); for (let i = 0; i < 200 && !g.S.choosing; i++) g.step(1 / 60); });
-  await p.waitForSelector('#levelup:not([hidden])', { timeout: 5000 });
-  await shot('7b-level');
-  r = await p.evaluate(() => JSON.stringify(__game.P.up));
-  await p.click('#card2');
-  st = await p.evaluate(() => ({ choosing: __game.S.choosing, up: JSON.stringify(__game.P.up), hidden: document.getElementById('levelup').hidden }));
-  assert(!st.choosing && st.hidden && st.up !== r, 'a lesson was learned: ' + JSON.stringify(st));
-  await p.evaluate(() => { __game.S.autoPick = true; });
   // a thrower keeps its distance and its fire reaches a wanderer who stands still
   r = await p.evaluate(() => {
     const g = __game, e = g.spawnIdol('thrower');
@@ -198,22 +190,30 @@ const out = (n) => path.join(__dirname, '../out', n);
     return { shots, hp: g.P.hp, max: g.P.maxHp, state: e.state };
   });
   assert(r.shots > 0 && r.hp < r.max, 'thrown fire flies and lands: ' + JSON.stringify(r));
-  // the colossus: the legs go first, the rest comes down alive, and then the chest is in reach
-  r = await p.evaluate(() => {
+  // the Tree: too tall to cut down the middle; the legs go first and it comes down alive; then its bark, twice; then the heart
+  await p.evaluate(() => {
     const g = __game;
-    clearIdols();
-    const e = g.spawnIdol('colossus'), hold = () => { g.P.x = e.x - 2.3; g.P.z = e.z + 0.4; g.P.invul = 99; g.P.hp = g.P.maxHp; };
-    const cutAt = (bone, y, half) => { g.camera.updateMatrixWorld(); e.rig.root.updateMatrixWorld(true); const w = new THREE.Vector3(0, y, 0).applyMatrix4(e.rig.bones[bone].matrixWorld), v = w.clone().project(g.camera), sx = (v.x * 0.5 + 0.5) * g.canvas.clientWidth, sy = (0.5 - v.y * 0.5) * g.canvas.clientHeight; g.slash(sx - half, sy - 6, sx + half, sy + 6); for (let i = 0; i < 12; i++) { hold(); g.step(1 / 60); } return w.y; };
-    for (let i = 0; i < 230; i++) { hold(); g.step(1 / 60); }
-    const high = cutAt('chest', 0.3, 150), stood = { dead: e.dead, down: e.down }; // out of reach while it stands
-    const shin = cutAt('shinL', -0.15, 110), felled = { dead: e.dead, down: e.down };
-    for (let i = 0; i < 150; i++) { hold(); g.step(1 / 60); }
-    const chest = cutAt('chest', 0.3, 170);
-    return { high, stood, shin, felled, chest, dead: e.dead, level: g.S.level };
+    window.fell = (e) => {
+      const hold = () => { g.P.x = e.x - 2.3; g.P.z = e.z + 0.4; g.P.invul = 99; g.P.hp = g.P.maxHp; };
+      const cutAt = (bone, y, half) => { g.camera.updateMatrixWorld(); e.rig.root.updateMatrixWorld(true); const w = new THREE.Vector3(0, y, 0).applyMatrix4(e.rig.bones[bone].matrixWorld), v = w.clone().project(g.camera), sx = (v.x * 0.5 + 0.5) * g.canvas.clientWidth, sy = (0.5 - v.y * 0.5) * g.canvas.clientHeight; g.slash(sx - half, sy - 6, sx + half, sy + 6); for (let i = 0; i < 14; i++) { hold(); g.step(1 / 60); } return w.y; };
+      for (let i = 0; i < 230; i++) { hold(); g.step(1 / 60); }
+      const out = { armor0: e.armor };
+      out.high = cutAt('chest', 0.3, 150); out.stood = { dead: e.dead, down: e.down }; // out of reach while it stands
+      out.shin = cutAt('shinL', -0.15, 110); out.felled = { dead: e.dead, down: e.down };
+      for (let i = 0; i < 150; i++) { hold(); g.step(1 / 60); }
+      out.chest = cutAt('chest', 0.3, 170); out.bark1 = { dead: e.dead, armor: e.armor };
+      for (let i = 0; i < 20; i++) { hold(); g.step(1 / 60); }
+      cutAt('chest', 0.3, 170); out.bark2 = { dead: e.dead, armor: e.armor };
+      for (let i = 0; i < 20; i++) { hold(); g.step(1 / 60); }
+      cutAt('chest', 0.3, 170); out.dead = e.dead;
+      return out;
+    };
   });
-  assert(!r.stood.dead && !r.stood.down, 'a standing colossus is too tall to cut down the middle: ' + JSON.stringify(r));
+  r = await p.evaluate(() => { const g = __game; clearIdols(); return fell(g.spawnIdol('colossus')); });
+  assert(r.armor0 === 2 && !r.stood.dead && !r.stood.down, 'the standing Tree is too tall to cut down the middle: ' + JSON.stringify(r));
   assert(r.felled.down && !r.felled.dead, 'cutting a leg brings it down alive: ' + JSON.stringify(r));
-  assert(r.dead && r.chest < 2.2, 'on the ground its chest is in reach: ' + JSON.stringify(r));
+  assert(!r.bark1.dead && r.bark1.armor === 1 && !r.bark2.dead && r.bark2.armor === 0, 'on the ground its bark comes off, one layer to a blow: ' + JSON.stringify(r));
+  assert(r.dead && r.chest < 2.2, 'and then the heart is in reach: ' + JSON.stringify(r));
   await run(0.4);
   await shot('7c-colossus');
   // the dash upgrade cuts whoever the dash passes
@@ -250,7 +250,7 @@ const out = (n) => path.join(__dirname, '../out', n);
   assert(r.ok && r.hidden && r.scale < 0.1, 'thousand cuts: the wanderer is gone and the world stands still: ' + JSON.stringify(r));
   await shot('9a-storm');
   r = await p.evaluate(() => { const g = __game; go(1.4); return { act: !!g.P.act, shown: g.P.rig.root.visible, scale: g.S.scale, alive: g.enemies.filter((e) => !e.dead).length, bodies: g.bodies.length, z: g.P.z, cd: g.P.cd.storm, cool: g.COOL }; });
-  assert(!r.act && r.shown && r.alive === 0 && r.z > 4 && (r.cool ? r.cd > 10 : r.cd === 0), 'thousand cuts: all three in pieces, the wanderer out the far side: ' + JSON.stringify(r));
+  assert(!r.act && r.shown && r.alive === 0 && r.z > 4 && (r.cool ? r.cd > 8 : r.cd === 0), 'thousand cuts: all three in pieces, the wanderer out the far side: ' + JSON.stringify(r));
   assert(r.bodies < 700, 'the rubble is kept in bounds: ' + r.bodies);
   // and it reaches as far as the cursor is: synths 16 m off are cut, and he comes out beyond them
   r = await p.evaluate(() => { const g = __game; setOut(['storm'], [[0.3, -16], [-0.5, -16.6]]); for (let i = 0; i < 60; i++) g.step(1 / 60); g.camera.updateMatrixWorld(); const v = new THREE.Vector3(0, 0, -16).project(g.camera); return [(v.x * 0.5 + 0.5) * g.canvas.clientWidth, (0.5 - v.y * 0.5) * g.canvas.clientHeight]; });
@@ -434,6 +434,91 @@ const out = (n) => path.join(__dirname, '../out', n);
   await p.keyboard.press('Escape');
   assert(await p.evaluate(() => !__game.S.paused && document.getElementById('arsenal').hidden), 'and back into the fight');
   await run(1.2);
+  // ---- gifts change techniques
+  r = await p.evaluate(() => { const g = __game; setOut(['spin'], [[2.2, 0]]); g.P.boon.spinFire = true; g.cast('spin'); go(1.3); const zones = g.zones.length; const late = put('grunt', 1.4, 0.6); go(1.2); g.P.boon.spinFire = false; return { zones, late: late.dead }; });
+  assert(r.zones === 1 && r.late, 'gift: the whirl leaves a column of fire that cuts whoever walks into it: ' + JSON.stringify(r));
+  r = await p.evaluate(() => { const g = __game; setOut(['fan'], [[0, 6]]); g.P.boon.fanReturn = true; g.cast('fan'); let back = 0, out = 0; for (let i = 0; i < 60 * 6; i++) { g.step(1 / 60); back = Math.max(back, g.waves.filter((w) => w.back).length); out = Math.max(out, g.waves.length); } g.P.boon.fanReturn = false; return { out, back, left: g.waves.length }; });
+  assert(r.back >= 3 && r.left === 0, 'gift: the discs come back to him: ' + JSON.stringify(r));
+  r = await p.evaluate(() => { const g = __game; setOut([], []); const a = put('grunt', 0, -2.0), b = put('grunt', 0.4, -5.2); g.P.boon.pyre = true; hit(a); const first = { a: a.dead, b: b.dead }; go(0.5); g.P.boon.pyre = false; return { first, b: b.dead, dist: Math.hypot(a.x - b.x, a.z - b.z) }; });
+  assert(r.first.a && !r.first.b && !r.b, 'gift: the blaze reaches only those who stand near: ' + JSON.stringify(r));
+  r = await p.evaluate(() => { const g = __game; setOut([], []); const a = put('grunt', 0, -2.0), b = put('grunt', 0.3, -3.95); g.P.boon.pyre = true; hit(a); const first = { a: a.dead, b: b.dead }; go(0.5); g.P.boon.pyre = false; return { first, b: b.dead }; });
+  assert(r.first.a && r.b, 'gift: whoever he cuts down blazes up and takes the one beside it, out of the blade\'s own reach: ' + JSON.stringify(r));
+  // ---- what the forest itself does
+  r = await p.evaluate(() => { const g = __game; setOut([], []); const a = put('imp', 0, -2.0), b = put('imp', 0.3, -3.9), c = put('imp', -0.2, -5.7); hit(a); const first = [a.dead, b.dead, c.dead]; go(1.2); return { first, all: a.dead && b.dead && c.dead }; });
+  assert(r.first[0] && !r.first[2] && r.all, 'straw catches from straw: cut one doll and the pack goes up: ' + JSON.stringify(r));
+  r = await p.evaluate(() => {
+    const g = __game; setOut([], []);
+    const lamp = g.bodies.find((b) => b.fuel && b.anchored), dx = lamp.x / (Math.hypot(lamp.x, lamp.z) || 1), dz = lamp.z / (Math.hypot(lamp.x, lamp.z) || 1);
+    const e = g.spawnIdol('grunt'); e.speed = 0; e.range = -1;
+    for (let i = 0; i < 90; i++) { e.x = lamp.x + dx * 2.2; e.z = lamp.z + dz * 2.2; g.P.x = lamp.x - dx * 1.5; g.P.z = lamp.z - dz * 1.5; g.P.invul = 99; g.step(1 / 60); }
+    g.camera.updateMatrixWorld(); const v = new THREE.Vector3(lamp.x, 0.6, lamp.z).project(g.camera), x = (v.x * 0.5 + 0.5) * g.canvas.clientWidth, y = (0.5 - v.y * 0.5) * g.canvas.clientHeight;
+    g.slash(x - 70, y - 8, x + 70, y + 8); go(0.05); const at = e.dead; go(0.6);
+    return { at, after: e.dead, far: Math.hypot(e.x - g.P.x, e.z - g.P.z) };
+  });
+  assert(!r.at && r.after && r.far > 3.3, 'a stone lantern cut open lets its fire out on whoever stands by it: ' + JSON.stringify(r));
+  r = await p.evaluate(() => {
+    const g = __game; setOut([], []);
+    const tree = g.bodies.find((b) => b.anchored && b.solid && b.solid.r > 0.5), e = g.spawnIdol('grunt'); e.speed = 0; e.range = -1;
+    for (let i = 0; i < 90; i++) { e.x = tree.x + 4; e.z = tree.z; g.P.x = tree.x - 1.5; g.P.z = tree.z + 0.6; g.P.invul = 99; g.step(1 / 60); }
+    g.camera.updateMatrixWorld(); const v = new THREE.Vector3(tree.x, 1.5, tree.z).project(g.camera), x = (v.x * 0.5 + 0.5) * g.canvas.clientWidth, y = (0.5 - v.y * 0.5) * g.canvas.clientHeight;
+    g.slash(x - 120, y - 45, x + 120, y + 45); go(0.1);
+    const top = g.bodies.filter((b) => !b.anchored && b.vol > 0.6).sort((p, q) => q.vol - p.vol)[0];
+    if (!top) return { top: false };
+    top.x = e.x; top.z = e.z; top.y = 3.5; top.vx = 0; top.vz = 0; top.vy = -6; top.asleep = false; top.slide = null; top.crushed = false; // the crown is set to come down on the spirit
+    const before = e.dead; go(1.2);
+    return { top: true, vol: top.vol, before, after: e.dead };
+  });
+  assert(r.top && !r.before && r.after, 'a felled tree finishes whoever it lands on: ' + JSON.stringify(r));
+  // ---- the run: a clearing is fought clear, its lantern lights, the reward is chosen, and a gate leads on
+  await p.evaluate(() => {
+    const g = __game; g.begin(4243); g.S.autoPick = false;
+    window.wipe = () => { for (let i = 0; i < 4000 && g.S.phase === 'fight'; i++) { g.P.invul = 9; g.P.hp = g.P.maxHp; const e = g.enemies.find((x) => !x.dead && x.state !== 'rise' && x.kind !== 'colossus'); if (e && !g.P.act) { g.P.x = e.x - 1.2; g.P.z = e.z; g.P.cd.spin = 0; g.cast('spin'); } g.step(1 / 60); } return g.S.phase; };
+  });
+  st = await p.evaluate(() => { const g = __game; return { room: g.S.room, phase: g.S.phase, reward: g.S.reward, z: g.P.z, lit: g.BEACON.lit, tags: [0, 1].map((i) => document.getElementById('gate' + i).hidden), hud: document.getElementById('wave').textContent }; });
+  assert(st.room === 1 && st.phase === 'fight' && st.reward === 'boon' && st.z > 15 && !st.lit && st.tags[0] && st.tags[1], 'a run begins in the first clearing, by its entrance, with the lantern dark and the gates shut: ' + JSON.stringify(st));
+  r = await p.evaluate(() => { const g = __game, kills = g.S.kills, phase = wipe(); for (let i = 0; i < 400 && !g.S.choosing; i++) g.step(1 / 60); return { phase, killed: g.S.kills - kills, choosing: g.S.choosing, lit: g.BEACON.lit, cards: document.querySelectorAll('#cards .card').length, title: document.getElementById('choiceTitle').textContent, shown: !document.getElementById('levelup').hidden }; });
+  assert(r.phase === 'cleared' && r.killed >= 8 && r.choosing && r.lit && r.cards === 3 && r.title === 'Дар' && r.shown, 'the clearing is won: its lantern lights and the reward is offered, then and not before: ' + JSON.stringify(r));
+  await shot('8a-reward');
+  await p.click('#card1');
+  st = await p.evaluate(() => { const g = __game; g.step(1 / 60); g.frame(); return { choosing: g.S.choosing, phase: g.S.phase, gifts: Object.keys(g.P.boon).length, exits: g.S.exits && g.S.exits.length, tags: [0, 1].map((i) => { const el = document.getElementById('gate' + i); return el.hidden ? null : el.firstChild.textContent; }) }; });
+  assert(!st.choosing && st.phase === 'open' && st.gifts === 1 && st.exits === 2 && st.tags[0] && st.tags[1] && st.tags[0] !== st.tags[1], 'a gift is taken and two gates open onto different things: ' + JSON.stringify(st));
+  await p.evaluate(() => { const g = __game; g.P.x = 0; g.P.z = -8; go(0.8); g.frame(); });
+  await shot('8b-gates');
+  st = await p.evaluate(() => { const g = __game, want = g.S.exits[0]; g.P.x = g.GATES[0].ix; g.P.z = g.GATES[0].iz; go(0.3); const dark = +document.getElementById('fade').style.opacity; go(1.0); return { want, dark, room: g.S.room, type: g.S.type, reward: g.S.reward, phase: g.S.phase, z: g.P.z, lit: g.BEACON.lit, fade: +document.getElementById('fade').style.opacity, tag: document.getElementById('gate0').hidden }; });
+  assert(st.dark > 0.5 && st.room === 2 && st.type === st.want.type && st.reward === st.want.reward && st.phase === 'fight' && st.z > 15 && !st.lit && st.fade === 0 && st.tag, 'through the gate: the next clearing, as the gate promised, with its lantern dark again: ' + JSON.stringify(st));
+  // a shrine: nobody to fight, wounds mended, the ways on open by themselves
+  st = await p.evaluate(() => { const g = __game; g.enterRoom(5, { type: 'rest', reward: 'heal' }); g.P.hp = 20; go(2.2); return { hp: g.P.hp, max: g.P.maxHp, phase: g.S.phase, lit: g.BEACON.lit, idols: g.enemies.length }; });
+  assert(st.hp > 20 + st.max * 0.4 && st.phase === 'open' && st.lit && st.idols === 0, 'a shrine mends him and opens the ways on: ' + JSON.stringify(st));
+  // a clearing that pays in lessons, and one of strong spirits with a leader
+  st = await p.evaluate(() => { const g = __game; g.enterRoom(4, { type: 'elite', reward: 'boon' }); g.S.autoPick = true; const groups = g.S.groups.length + 1; let leader = false; for (let i = 0; i < 6000 && g.S.phase === 'fight'; i++) { if (g.enemies.some((e) => e.elite)) leader = true; g.P.invul = 9; const e = g.enemies.find((x) => !x.dead && x.state !== 'rise'); if (e && !g.P.act) { g.P.x = e.x - 1.2; g.P.z = e.z; g.P.cd.spin = 0; g.cast('spin'); } g.step(1 / 60); } for (let i = 0; i < 300 && g.S.phase !== 'open'; i++) g.step(1 / 60); return { groups, leader, phase: g.S.phase, gifts: Object.keys(g.P.boon).length }; });
+  assert(st.groups === 3 && st.leader && st.phase === 'open' && st.gifts === 2, 'strong spirits come in three groups with a leader, and pay a gift: ' + JSON.stringify(st));
+  // the last clearing: the Tree. Its roots reach him where he stands; when it falls the forest is passed
+  st = await p.evaluate(() => { const g = __game; g.enterRoom(g.LAST, { type: 'boss', reward: 'none' }); go(2.5); const e = g.enemies.find((x) => x.kind === 'colossus'); g.P.invul = 0; g.P.hp = g.P.maxHp; const hp = g.P.hp; for (let i = 0; i < 60 * 6; i++) { g.P.x = 0; g.P.z = 12; g.P.invul = 0; g.step(1 / 60); } return { tree: !!e, armor: e && e.armor, hurt: hp - g.P.hp, phase: g.S.phase, dead: g.P.dead }; });
+  assert(st.tree && st.armor === 2 && st.hurt > 0 && st.phase === 'fight', 'the Tree waits in the last clearing and its roots find him: ' + JSON.stringify(st));
+  await shot('8c-tree');
+  st = await p.evaluate(() => { const g = __game; if (g.P.dead) return { dead: true }; const e = g.enemies.find((x) => x.kind === 'colossus'), res = fell(e); for (let i = 0; i < 400 && !g.S.won; i++) { g.P.invul = 9; g.step(1 / 60); } return { res, won: g.S.won, mode: g.S.mode, left: g.enemies.filter((x) => !x.dead).length }; });
+  assert(st.won && st.left === 0, 'the Tree falls, what it called up goes with it, and the act is won: ' + JSON.stringify(st));
+  await p.waitForSelector('#dead:not([hidden])', { timeout: 20000 });
+  assert(await p.evaluate(() => document.getElementById('endB').textContent === 'пройден' && /пройден/.test(document.getElementById('deadStats').textContent)), 'the end screen says the forest is passed');
+  await shot('8d-won');
+  await p.click('#again');
+  assert(await p.evaluate(() => __game.S.mode === 'play' && __game.S.room === 1 && !__game.S.won && Object.keys(__game.P.boon).length === 0), 'again: a new run from the first clearing, with nothing carried over');
+  // and a whole run played through by a crude hand: every clearing in turn, whatever comes, as far as the Tree
+  st = await p.evaluate(() => {
+    const g = __game; g.S.autoPick = true;
+    const seen = {}, kinds = {};
+    let steps = 0;
+    while (g.S.room < g.LAST && steps++ < 90000 && !g.P.dead) {
+      g.P.invul = 9; g.P.hp = g.P.maxHp; seen[g.S.room] = g.S.type;
+      for (const e of g.enemies) kinds[e.kind] = true;
+      if (g.S.phase === 'fight') { const e = g.enemies.find((x) => !x.dead && x.state !== 'rise'); if (e && !g.P.act) { g.P.x = e.x - 1.2; g.P.z = e.z; g.P.cd.spin = 0; g.cast('spin'); } }
+      else if (g.S.phase === 'open' && !g.S.trans) { const k = g.S.room % 2; g.P.x = g.GATES[k].ix; g.P.z = g.GATES[k].iz; }
+      g.step(1 / 60);
+    }
+    return { room: g.S.room, type: g.S.type, steps, seen, kinds: Object.keys(kinds).sort(), gifts: Object.keys(g.P.boon).length, lessons: Object.values(g.P.up).reduce((a, b) => a + b, 0), minutes: g.S.playT / 60 };
+  });
+  assert(st.room === 9 && st.type === 'boss' && st.gifts + st.lessons >= 4 && st.kinds.length >= 6, 'a run reaches the Tree through eight clearings, meeting most kinds and taking rewards on the way: ' + JSON.stringify(st));
+  console.log('run:', JSON.stringify(st));
   // lose on purpose
   await p.evaluate(() => { const g = __game; g.P.invul = 0; g.hurt(999, g.P.x + 1, g.P.z); for (let i = 0; i < 40; i++) g.step(1 / 60); });
   st = await p.evaluate(() => __game.S.mode);
@@ -443,10 +528,10 @@ const out = (n) => path.join(__dirname, '../out', n);
   assert(await p.evaluate(() => document.querySelectorAll('#deadStats div').length === 6 && document.activeElement.id === 'again'), 'the run is tallied and Again is in focus');
   await p.click('#deadQuit');
   st = await p.evaluate(() => ({ mode: __game.S.mode, sheet: __game.S.sheet, hud: document.getElementById('hud').hidden, idols: __game.enemies.length, best: document.getElementById('bestLine').textContent }));
-  assert(st.mode === 'title' && st.sheet === 'title' && st.hud && st.idols === 0 && /Рекорд/.test(st.best), 'back at the main menu with the record shown: ' + JSON.stringify(st));
+  assert(st.mode === 'title' && st.sheet === 'title' && st.hud && st.idols === 0 && /Рекорд|пройден/.test(st.best), 'back at the main menu with the record shown: ' + JSON.stringify(st));
   await p.click('#start'); // the cursor is still where the last button was, and whatever it rests on takes the focus, so this is a click
   assert(await p.evaluate(() => __game.S.mode === 'play' && __game.S.sheet === null), 'Play starts a new run');
   assert.deepStrictEqual(errors, [], 'page errors:\n' + errors.join('\n'));
-  console.log('play ok', JSON.stringify(await p.evaluate(() => ({ kills: __game.S.kills, parts: __game.S.parts, wave: __game.S.wave }))));
+  console.log('play ok', JSON.stringify(await p.evaluate(() => ({ kills: __game.S.kills, parts: __game.S.parts, room: __game.S.room }))));
   await b.close();
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

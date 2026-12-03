@@ -34,6 +34,10 @@ body { background: var(--night); color: var(--ink); font-family: var(--ui); over
 .stat b { font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); text-shadow: 0 2px 6px var(--night); }
 .stat span { font-size: 10px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); text-shadow: 0 1px 3px var(--night); }
 
+#fade { position: absolute; inset: 0; background: #04060a; opacity: 0; pointer-events: none; }
+.gate-tag { position: absolute; left: 0; top: 0; pointer-events: none; display: grid; justify-items: center; gap: 2px; padding: 6px 12px; border: 1px solid var(--style); border-radius: 6px; background: rgba(8, 10, 16, 0.74); white-space: nowrap; transition: opacity 0.2s; }
+.gate-tag b { font-size: 15px; font-weight: 700; color: var(--ink); } .gate-tag span { font-size: 11px; opacity: 0.75; color: var(--ink); }
+.gate-tag[hidden] { display: none; }
 #banner { position: absolute; left: 0; right: 0; top: 21%; text-align: center; font-family: var(--display); font-size: clamp(26px, 6vw, 64px); line-height: 1.05; text-wrap: balance; color: var(--ink); text-shadow: 0 0 28px rgba(255, 138, 60, 0.75), 0 3px 0 var(--night); opacity: 0; transform: scale(1.12); transition: opacity 0.45s, transform 0.45s; pointer-events: none; }
 #banner.on { opacity: 1; transform: none; }
 #hint { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding-block: 26px 12px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink); text-wrap: balance; background: linear-gradient(transparent, rgba(23, 15, 32, 0.8)); pointer-events: none; transition: opacity 0.8s; }
@@ -143,21 +147,23 @@ button:focus-visible { outline: 2px solid var(--blade); outline-offset: 3px; }
 <div id="stage">
   <canvas id="gl"></canvas>
   <canvas id="ink"></canvas>
+  <div id="fade"></div>
+  <div class="gate-tag" id="gate0" hidden><b></b><span></span></div>
+  <div class="gate-tag" id="gate1" hidden><b></b><span></span></div>
   <div id="hud" class="gutter" hidden>
     <div class="bars">
       <div class="bar"><span>Жизнь</span><div class="track"><div class="fill" id="hp"></div></div></div>
       <div class="bar"><span>Пламя</span><div class="track thin"><div class="fill" id="heat"></div></div></div>
       <div class="bar"><span>Фокус</span><div class="track thin"><div class="fill" id="focus"></div></div></div>
-      <div class="bar"><span>Ур. <b id="level">1</b></span><div class="track thin"><div class="fill" id="xp"></div></div></div>
     </div>
     <div class="stats">
-      <div class="stat"><b id="wave">1</b><span>Волна</span></div>
+      <div class="stat"><b id="wave">1</b><span>Поляна</span></div>
       <div class="stat"><b id="kills">0</b><span>Сражено</span></div>
       <div class="stat"><b id="parts">0</b><span>Кусков</span></div>
     </div>
   </div>
   <div id="banner" class="gutter"></div>
-  <p id="hint" class="gutter gone"><span class="for-keys">Проведи мышью с зажатой левой кнопкой: разрез пройдёт по этой линии. Q — огненный вихрь. Чем больше режешь, тем выше пламя клинка.</span><span class="for-touch">Проведи пальцем по врагу: разрез пройдёт по этой линии. Левый палец ведёт героя.</span></p>
+  <p id="hint" class="gutter gone"><span class="for-keys">Очисти поляну от духов: загорится фонарь, и ты получишь награду. Потом выбери одни из двух ворот. Щелчок — удар, Q — огненный вихрь.</span><span class="for-touch">Проведи пальцем по врагу: разрез пройдёт по этой линии. Левый палец ведёт героя.</span></p>
   <div id="stick" hidden><div id="knob"></div></div>
   <div class="abils gutter" id="abils" hidden></div>
   <div class="pads gutter">
@@ -220,7 +226,7 @@ button:focus-visible { outline: 2px solid var(--blade); outline-offset: 3px; }
     <nav class="list"><button class="item" data-back type="button">Назад</button></nav>
   </div>
   <div id="dead" class="sheet menu gutter" hidden>
-    <h1>Клинок <em>остыл</em></h1>
+    <h1><span id="endA">Клинок</span> <em id="endB">остыл</em></h1>
     <div class="tally" id="deadStats"></div>
     <nav class="list" aria-label="Конец забега">
       <button class="item" id="again" type="button">Ещё раз</button>
@@ -229,8 +235,8 @@ button:focus-visible { outline: 2px solid var(--blade); outline-offset: 3px; }
     </nav>
   </div>
   <div id="levelup" class="sheet gutter" hidden>
-    <h2>Уровень <span id="levelNum">2</span></h2>
-    <p>Клинок чему-то научился. Выбери одно.</p>
+    <h2 id="choiceTitle">Дар</h2>
+    <p id="choiceText"></p>
     <div id="cards"></div>
   </div>
   <div id="arsenal" class="sheet gutter" hidden>
