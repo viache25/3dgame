@@ -59,10 +59,10 @@ const RIFF = {
   c: ['D3!', 'D3', 'D4', 'D3', 'A3!', 'D3', 'Bb3', 'A3', 'D3!', 'D3', 'G3', 'A3!', 'Bb3', 'A3', 'G3', 'Eb3'],
 };
 function riff(song, bus, bar, which, o = {}) {
-  const { gain = 1, seed = 1, vel = 1 } = o, r = rng(seed + bar * 17);
+  const { gain = 1, seed = 1, vel = 1, tr = 0, swing = 0.5 } = o, r = rng(seed + bar * 17);
   RIFF[which].forEach((s, i) => {
-    const hard = s.endsWith('!'), m = check(hard ? s.slice(0, -1) : s), up = i % 2 === 1 && !hard;
-    song.add(bus, I.shamisen({ m, dur: S16 * 0.95, vel: vel * (hard ? 1 : up ? 0.55 : 0.7) * (0.94 + r() * 0.12), up, seed: seed + bar * 100 + i }), at(bar, i) + (r() * 2 - 1) * 0.003, gain);
+    const hard = s.endsWith('!'), m = check(hard ? s.slice(0, -1) : s) + tr, up = i % 2 === 1 && !hard;
+    song.add(bus, I.shamisen({ m, dur: S16 * 0.95, vel: vel * (hard ? 1 : up ? 0.55 : 0.7) * (0.94 + r() * 0.12), up, seed: seed + bar * 100 + i }), at(bar, i, swing) + (r() * 2 - 1) * 0.003, gain);
   });
 }
 // ---- koto
@@ -94,19 +94,19 @@ function bassEasy(song, bus, bar, root, next, o = {}) {
 }
 /** The 808 under a fight: it lands with every kick and rings until the next one. steps: [sixteenth, glide in semitones]. */
 function bass808(song, bus, bar, root, steps, o = {}) {
-  const { gain = 1 } = o, m = BASS[root];
+  const { gain = 1, growl = 2.6 } = o, m = BASS[root];
   steps.forEach((st, i) => {
     const [s, glide = 0] = Array.isArray(st) ? st : [st], next = i + 1 < steps.length ? (Array.isArray(steps[i + 1]) ? steps[i + 1][0] : steps[i + 1]) : 16;
-    song.add(bus, I.bass808({ m, dur: (next - s) * S16 - 0.01, glide, vel: i === 0 ? 1 : 0.88 }), at(bar, s), gain);
+    song.add(bus, I.bass808({ m, dur: (next - s) * S16 - 0.01, glide, growl, vel: i === 0 ? 1 : 0.88 }), at(bar, s), gain);
   });
 }
 // ---- drums
 const KICK = { a: [0, 6, 10], b: [0, 3, 6, 11, 14] }, KICK_EASY = { a: [0, 7, 10], b: [0, 6, 10, 13] };
 /** The trap kit: half-time, the clap on three, hats that stutter. */
 function trapBar(song, bar, which, o = {}) {
-  const { seed = 1, hatsOn = true, clapOn = true } = o, r = rng(seed + bar * 7);
-  hits(song, 'kick', (p) => I.kick(p), bar, KICK[which], { seed, key: 'kick' });
-  if (clapOn) { hits(song, 'clap', (p) => I.clap(p), bar, [8], { seed }); hits(song, 'snare', (p) => I.snare(p), bar, which === 'b' ? [8, [15, 0.35]] : [8], { seed }); }
+  const { seed = 1, hatsOn = true, clapOn = true, pre = '' } = o, r = rng(seed + bar * 7);
+  hits(song, pre + 'kick', (p) => I.kick(p), bar, KICK[which], { seed, key: 'kick' });
+  if (clapOn) { hits(song, pre + 'clap', (p) => I.clap(p), bar, [8], { seed }); hits(song, pre + 'snare', (p) => I.snare(p), bar, which === 'b' ? [8, [15, 0.35]] : [8], { seed }); }
   if (!hatsOn) return;
   const hs = [];
   for (let s = 0; s < 16; s++) {
@@ -115,30 +115,30 @@ function trapBar(song, bar, which, o = {}) {
     if (which === 'b' && s === 10) continue;
     hs.push([s, [0.8, 0.35, 0.55, 0.35][s % 4]]);
   }
-  for (const [s, v] of hs) song.add('hat', I.hat({ vel: v * (0.9 + r() * 0.2), seed: seed + bar * 50 + Math.round(s * 3), tone: 1 + (s % 4 === 0 ? 0 : 0.04) }), at(bar, Math.floor(s)) + (s % 1) * S16);
-  if (which === 'b') song.add('hat', I.hat({ open: true, vel: 0.7, seed: seed + bar }), at(bar, 10));
+  for (const [s, v] of hs) song.add(pre + 'hat', I.hat({ vel: v * (0.9 + r() * 0.2), seed: seed + bar * 50 + Math.round(s * 3), tone: 1 + (s % 4 === 0 ? 0 : 0.04) }), at(bar, Math.floor(s)) + (s % 1) * S16);
+  if (which === 'b') song.add(pre + 'hat', I.hat({ open: true, vel: 0.7, seed: seed + bar }), at(bar, 10));
 }
 /** The easy kit: a round kick, a soft snare on two and four, swung hats. */
 function easyBar(song, bar, which, o = {}) {
-  const { seed = 1, swing = 0.58, last = false } = o;
-  hits(song, 'kick', (p) => I.kick(Object.assign({ soft: true, click: 0.25 }, p)), bar, last ? [0, 7] : KICK_EASY[which], { seed, swing, key: 'kick' });
-  hits(song, 'snare', (p) => I.snare(Object.assign({ soft: true }, p)), bar, last ? [4] : which === 'b' ? [4, 12, [15, 0.25]] : [4, 12], { seed, swing, jitter: 0.005 });
+  const { seed = 1, swing = 0.58, last = false, pre = '', fill = false } = o;
+  hits(song, pre + 'kick', (p) => I.kick(Object.assign({ soft: true, click: 0.25 }, p)), bar, last ? [0, 7] : KICK_EASY[which], { seed, swing, key: 'kick' });
+  hits(song, pre + 'snare', (p) => I.snare(Object.assign({ soft: true }, p)), bar, last ? [4] : fill ? [4, 12, [13, 0.3], [14, 0.45], [15, 0.6]] : which === 'b' ? [4, 12, [15, 0.25]] : [4, 12], { seed, swing, jitter: 0.005 });
   const hs = []; for (let s = 0; s < (last ? 8 : 16); s += 2) hs.push([s, s % 4 === 2 ? 0.8 : 0.5]);
   if (which === 'b' && !last) hs.push([15, 0.35]);
-  hits(song, 'hat', (p) => I.hat(p), bar, hs, { seed, swing, jitter: 0.006 });
-  if (!last) hits(song, 'shime', (p) => I.shime(p), bar, which === 'a' ? [[10, 0.3], [11, 0.2]] : [[3, 0.22], [9, 0.3]], { seed, swing });
+  hits(song, pre + 'hat', (p) => I.hat(p), bar, hs, { seed, swing, jitter: 0.006 });
+  if (!last) hits(song, pre + 'shime', (p) => I.shime(p), bar, which === 'a' ? [[10, 0.3], [11, 0.2]] : [[3, 0.22], [9, 0.3]], { seed, swing });
 }
 /** The taiko set in a fight. level 1: the big drum on the bar; 2: the middle drum answers; 3: the small drum runs under all of it. */
 function taikoBar(song, bar, which, level, o = {}) {
-  const { seed = 1, gain = 1 } = o;
-  hits(song, 'odaiko', (p) => I.odaiko(p), bar, which === 'a' ? [[0, 1], [6, 0.6]] : [[0, 1], [11, 0.55]], { seed, gain, key: 'taiko' });
-  if (level >= 2) hits(song, 'chu', (p) => I.chudaiko(p), bar, which === 'a' ? [[3, 0.6], [10, 0.7], [14, 0.6]] : [[3, 0.6], [6, 0.7], [12, 0.75], [14, 0.6], [15, 0.5]], { seed, gain });
-  if (level >= 3) hits(song, 'shime', (p) => I.shime(p), bar, Array.from({ length: 16 }, (_, s) => [s, [0.75, 0.3, 0.45, 0.3][s % 4]]), { seed, gain });
+  const { seed = 1, gain = 1, pre = '', swing = 0.5 } = o;
+  hits(song, pre + 'odaiko', (p) => I.odaiko(p), bar, which === 'a' ? [[0, 1], [6, 0.6]] : [[0, 1], [11, 0.55]], { seed, gain, swing, key: 'taiko' });
+  if (level >= 2) hits(song, pre + 'chu', (p) => I.chudaiko(p), bar, which === 'a' ? [[3, 0.6], [10, 0.7], [14, 0.6]] : [[3, 0.6], [6, 0.7], [12, 0.75], [14, 0.6], [15, 0.5]], { seed, gain, swing });
+  if (level >= 3) hits(song, pre + 'shime', (p) => I.shime(p), bar, Array.from({ length: 16 }, (_, s) => [s, [0.75, 0.3, 0.45, 0.3][s % 4]]), { seed, gain, swing });
 }
 /** A pad chord held for a number of bars. */
 function padChord(song, bus, bar, root, bars = 1, o = {}) {
-  const { gain = 1, cut = 900, seed = 1 } = o;
-  PADS[root].forEach((nm, i) => song.add(bus, I.pad({ m: check(nm), dur: bars * BAR - 0.3, cut, seed: seed + bar * 10 + i, attack: 0.5, release: 0.9 }), at(bar), gain, -0.5 + i * 0.5));
+  const { gain = 1, cut = 900, seed = 1, tr = 0 } = o;
+  PADS[root].forEach((nm, i) => song.add(bus, I.pad({ m: check(nm) + tr, dur: bars * BAR - 0.3, cut, seed: seed + bar * 10 + i, attack: 0.5, release: 0.9 }), at(bar), gain, -0.5 + i * 0.5));
 }
 function cluster(song, bus, bar, names, bars, o = {}) {
   const { gain = 1, seed = 1 } = o;
@@ -149,4 +149,8 @@ function dyad(song, bus, bar, step, root, o = {}) {
   DYAD[root].forEach((nm, i) => song.add(bus, I.koto({ m: check(nm), dur: 1.1, vel: vel * (0.9 + i * 0.08), seed: seed + bar * 100 + step * 5 + i }), at(bar, step, swing) + i * 0.014, gain, -0.2 + i * 0.25));
 }
 
-module.exports = { BASS, OST, DYAD, PADS, RIFF, KICK, check, line, themeBars, hits, slideIn, shamisenEasy, shamisenFierce, riff, ostinato, gliss, roll, bassEasy, bass808, trapBar, easyBar, taikoBar, padChord, cluster, dyad, ROOTS };
+/** A bed of noise that never ends: it is made a second longer than the loop and its end is faded under its own beginning. */
+function bed(song, bus, make, gain = 1) {
+  const x = make(song.L / D.SR + 1); D.fadeIn(x, 1); D.fadeOut(x, 1); song.add(bus, x, 0, gain);
+}
+module.exports = { bed, BASS, OST, DYAD, PADS, RIFF, KICK, KICK_EASY, check, line, themeBars, hits, slideIn, shamisenEasy, shamisenFierce, riff, ostinato, gliss, roll, bassEasy, bass808, trapBar, easyBar, taikoBar, padChord, cluster, dyad, ROOTS };

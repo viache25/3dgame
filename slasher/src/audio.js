@@ -1,6 +1,8 @@
 // Every sound is made on the spot from noise and sine waves; there are no recordings.
 const SFX = (function () {
   let ac = null, out = null, lp = null, fx = null, mus = null, noise = null, wind = null, lastThud = 0, muted = false, fxVol = 0.8, musVol = 0.45, heat = 0, beat = 0, nextT = 0, bed = null;
+  // the recorded soundtrack: null until it is found next to the page; 'none' if there is none, and then the old track below plays itself
+  let score = null, scoreState = 'idle', scene = null, nextScene = null, level = 0, over = false;
   function start() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -14,6 +16,7 @@ const SFX = (function () {
     mus = ac.createGain(); mus.gain.value = musVol; mus.connect(lp); // the track under it
     nextT = ac.currentTime + 0.15;
     setInterval(track, 70);
+    openScore();
     noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -47,8 +50,19 @@ const SFX = (function () {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(mus); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
+  function openScore() {
+    if (scoreState !== 'idle' || typeof MUSIC === 'undefined' || typeof fetch === 'undefined') { if (scoreState === 'idle') scoreState = 'none'; return; }
+    scoreState = 'loading';
+    MUSIC.open({ ctx: ac, out: mus }).then((p) => {
+      if (!p) { scoreState = 'none'; return; }
+      score = p; scoreState = 'ready'; p.preloadStingers();
+      p.setIntensity(level); p.setOverload(over);
+      if (scene) p.play(scene).catch(() => {}); if (nextScene) p.preload(nextScene);
+    }, () => { scoreState = 'none'; });
+  }
+  const duck = (d, h) => { if (score) score.duck(d, h); };
   function track() {
-    if (!ac || ac.state !== 'running') return;
+    if (!ac || ac.state !== 'running' || scoreState !== 'none') return;
     if (nextT < ac.currentTime) nextT = ac.currentTime + 0.05; // the tab was asleep: pick the beat up from now
     while (nextT < ac.currentTime + 0.25) {
       const s = beat % 16, root = ROOTS[Math.floor(beat / 16) % 4], t = nextT, hot = heat > 0.5, b = BASS[s];
@@ -108,7 +122,17 @@ const SFX = (function () {
     mute(m) { muted = m; if (out) out.gain.value = m ? 0 : 0.9; },
     volume(v) { fxVol = v; if (fx) fx.gain.value = v; },
     musicVolume(v) { musVol = v; if (mus) mus.gain.value = v; },
-    music(h) { heat = h; },
+    /** How hot the fight is, 0..1, and whether the blade is overloaded: the layers of the music follow. */
+    music(h, o) { heat = h > 0.5 ? 1 : 0; level = h; over = !!o; if (score) { score.setIntensity(h); score.setOverload(over); } },
+    /** Which piece plays: 'menu', 'glade', 'strong', 'boss', 'choice', or null for none. It changes on the next bar. */
+    scene(name) { scene = name; if (score) score.play(name).catch(() => {}); },
+    /** The piece expected after this one, to have it decoded in time. */
+    expect(name) { nextScene = name; if (score) score.preload(name); },
+    /** A short phrase over the music, on the next beat (or 'bar', or 'now'). */
+    sting(name, quant) { if (score && !muted) score.stinger(name, quant).catch(() => {}); },
+    /** The page is hidden or back: the audio clock stops and starts, music and effects together. */
+    background(hidden) { if (!ac) return; if (hidden) { if (ac.state === 'running') ac.suspend(); } else if (ac.state !== 'running') ac.resume(); },
+    score: () => score, scoreState: () => scoreState,
     blade(k) { if (bed) bed.gain.setTargetAtTime(k, ac.currentTime, 0.06); }, // how loud the fire on the blade is just now
     slow(k) { if (ac) lp.frequency.setTargetAtTime(k < 0.5 ? 1100 : 18000, now(), 0.08); },
     // a swing: the blade through the air, its edge, the steel singing a little, and under that the fire it carries
@@ -144,14 +168,14 @@ const SFX = (function () {
     // the blade goes home: a click, and then everything it passed through lets go
     sheath() { if (ok()) { tone(1900, 0.05, 0.3, 'square', 900); burst(2600, 2.0, 'bandpass', 0.05, 0.3); tone(70, 0.5, 0.5, 'sine', 30, 0.04); burst(500, 0.7, 'lowpass', 0.45, 0.45, 80, 0.04); } },
     // the whirl: the blade going round and round, each pass a little higher, over one long breath of fire
-    vortex() { if (ok()) { roar(1.0, 0.8, 220, 2400, 0); for (let i = 0; i < 5; i++) whoosh(0.2, 0.5, 500 + i * 110, 2800 + i * 450, i * 0.155); tone(55, 0.9, 0.3, 'sine', 110); } },
+    vortex() { if (ok()) { duck(0.35, 0.7); roar(1.0, 0.8, 220, 2400, 0); for (let i = 0; i < 5; i++) whoosh(0.2, 0.5, 500 + i * 110, 2800 + i * 450, i * 0.155); tone(55, 0.9, 0.3, 'sine', 110); } },
     // fire let go all at once
-    erupt() { if (ok()) { roar(0.9, 1.0, 160, 2600, 0); roar(0.5, 0.6, 700, 5200, 0.02); burst(300, 0.7, 'lowpass', 0.5, 0.6, 50); tone(60, 0.6, 0.55, 'sine', 28); } },
-    wave() { if (ok()) { roar(1.1, 0.95, 200, 2200, 0); roar(0.8, 0.5, 900, 4200, 0.04); tone(70, 0.7, 0.4, 'sine', 34); } },
+    erupt() { if (ok()) { duck(0.45, 0.4); roar(0.9, 1.0, 160, 2600, 0); roar(0.5, 0.6, 700, 5200, 0.02); burst(300, 0.7, 'lowpass', 0.5, 0.6, 50); tone(60, 0.6, 0.55, 'sine', 28); } },
+    wave() { if (ok()) { duck(0.45, 0.5); roar(1.1, 0.95, 200, 2200, 0); roar(0.8, 0.5, 900, 4200, 0.04); tone(70, 0.7, 0.4, 'sine', 34); } },
     shot() { if (ok()) { tone(1500, 0.14, 0.14, 'sawtooth', 300); burst(3000, 1.2, 'bandpass', 0.08, 0.14, 900); } },
     // steel meets steel and gives nothing
     parry() { if (ok()) { const k = 0.92 + Math.random() * 0.16; tone(3100 * k, 0.4, 0.2, 'sine'); tone(4650 * k, 0.3, 0.12, 'sine'); tone(1240 * k, 0.12, 0.2, 'square', 700); burst(6000, 0.8, 'highpass', 0.05, 0.25); } },
-    quake() { if (ok()) { burst(300, 0.7, 'lowpass', 0.6, 0.55, 50); tone(52, 0.7, 0.5, 'sine', 26); tone(31, 0.9, 0.35, 'sine', 22, 0.03); } },
+    quake() { if (ok()) { duck(0.5, 0.4); burst(300, 0.7, 'lowpass', 0.6, 0.55, 50); tone(52, 0.7, 0.5, 'sine', 26); tone(31, 0.9, 0.35, 'sine', 22, 0.03); } },
     slam() { if (ok()) { burst(420, 0.7, 'lowpass', 0.22, 0.4, 70); tone(64, 0.3, 0.4, 'sine', 34); } },
     hurt() { if (ok()) { tone(160, 0.28, 0.4, 'square', 52); burst(1500, 0.8, 'bandpass', 0.14, 0.25, 400); } },
     dash() { if (ok()) { roar(0.3, 0.4, 400, 2200, 0); burst(500, 0.9, 'bandpass', 0.2, 0.12, 2400); } },

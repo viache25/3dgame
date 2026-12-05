@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.147.0/';
 const libs = ['build/three.min.js', 'examples/js/shaders/CopyShader.js', 'examples/js/shaders/LuminosityHighPassShader.js', 'examples/js/postprocessing/EffectComposer.js', 'examples/js/postprocessing/RenderPass.js', 'examples/js/postprocessing/ShaderPass.js', 'examples/js/postprocessing/UnrealBloomPass.js', 'examples/js/objects/Reflector.js'];
-const src = ['geo', 'phys', 'render', 'fx', 'models', 'world', 'audio', 'game'].map((n) => fs.readFileSync(path.join(__dirname, 'src', n + '.js'), 'utf8')).join('\n');
+const src = ['geo', 'phys', 'render', 'fx', 'models', 'world', 'music', 'audio', 'game'].map((n) => fs.readFileSync(path.join(__dirname, 'src', n + '.js'), 'utf8')).join('\n');
 const scripts = libs.map((l) => `<script src="${CDN}${l}"></script>`).join('\n') + `\n<script>\n${src}\n</script>`;
 const html = fs.readFileSync(path.join(__dirname, 'src/page.html'), 'utf8').replace('__SCRIPTS__', () => scripts);
 fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
@@ -27,4 +27,7 @@ if (fs.existsSync(three)) {
   const meta = '<meta name="description" content="Киберпанк-слэшер, где разрез проходит по линии, которую ты провёл.">\n<meta name="theme-color" content="#170f20">\n';
   fs.writeFileSync(path.join(dist, 'index.html'), `<!doctype html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n${meta}<style>:root{box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}[hidden]{display:none!important}</style>\n${body.slice(0, at)}</head>\n<body>\n${body.slice(at)}</body>\n</html>\n`);
   console.log('built dist/ (index.html, game.js, lib.js)', ((lib.length + src.length) / 1024).toFixed(0), 'kB of script');
+  // the listening page: the soundtrack on its own, with the same player the game uses
+  const mp = fs.readFileSync(path.join(__dirname, 'src/music-page.html'), 'utf8').replace('__MUSIC_JS__', () => fs.readFileSync(path.join(__dirname, 'src/music.js'), 'utf8'));
+  fs.writeFileSync(path.join(dist, 'music.html'), mp);
 } else console.log('dist/ skipped: run npm install first, it needs three.js from node_modules');

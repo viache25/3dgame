@@ -1,0 +1,153 @@
+{
+ "version": 1,
+ "bpm": 96,
+ "beat": 0.625,
+ "bar": 2.5,
+ "key": "D miyako-bushi",
+ "scale": [
+  2,
+  3,
+  7,
+  9,
+  10
+ ],
+ "formats": [
+  "m4a",
+  "ogg"
+ ],
+ "tracks": {
+  "menu": {
+   "bars": 16,
+   "loopStart": 0.25,
+   "loopEnd": 40.25,
+   "lufs": -16,
+   "peak": -5,
+   "stems": {
+    "main": "menu_main"
+   }
+  },
+  "choice": {
+   "bars": 8,
+   "loopStart": 0.25,
+   "loopEnd": 20.25,
+   "lufs": -18,
+   "peak": -5,
+   "stems": {
+    "main": "choice_main"
+   }
+  },
+  "glade": {
+   "bars": 16,
+   "loopStart": 0.25,
+   "loopEnd": 40.25,
+   "lufs": -17.2,
+   "peak": -1.6,
+   "stems": {
+    "base": "glade_base",
+    "pulse": "glade_pulse",
+    "combat": "glade_combat",
+    "overload": "glade_overload"
+   }
+  },
+  "strong": {
+   "bars": 16,
+   "loopStart": 0.25,
+   "loopEnd": 40.25,
+   "lufs": -15.9,
+   "peak": -1.8,
+   "stems": {
+    "base": "strong_base",
+    "pulse": "strong_pulse",
+    "combat": "strong_combat",
+    "overload": "strong_overload"
+   }
+  },
+  "boss": {
+   "bars": 16,
+   "loopStart": 0.25,
+   "loopEnd": 40.25,
+   "lufs": -16.7,
+   "peak": -1.8,
+   "stems": {
+    "base": "boss_base",
+    "pulse": "boss_pulse",
+    "combat": "boss_combat",
+    "overload": "boss_overload"
+   }
+  }
+ },
+ "stingers": {
+  "glade_start": {
+   "file": "sting_glade_start",
+   "duration": 3.09
+  },
+  "glade_cleared": {
+   "file": "sting_glade_cleared",
+   "duration": 6.21
+  },
+  "overload_start": {
+   "file": "sting_overload_start",
+   "duration": 3.85
+  },
+  "level_up": {
+   "file": "sting_level_up",
+   "duration": 5.07
+  },
+  "defeat": {
+   "file": "sting_defeat",
+   "duration": 7.19
+  },
+  "victory": {
+   "file": "sting_victory",
+   "duration": 10.24
+  }
+ },
+ "trailer": {
+  "file": "trailer.m4a",
+  "duration": 58.8,
+  "lufs": -14.1,
+  "peak": -1.2
+ },
+ "palette": [
+  {
+   "file": "palette/1-traditional.m4a",
+   "duration": 41.5
+  },
+  {
+   "file": "palette/2-lofi-chill-drive.m4a",
+   "duration": 38.1
+  },
+  {
+   "file": "palette/3-aggressive.m4a",
+   "duration": 38.1
+  },
+  {
+   "file": "palette/demo-shamisen.m4a",
+   "duration": 11.7
+  },
+  {
+   "file": "palette/demo-koto.m4a",
+   "duration": 11.1
+  },
+  {
+   "file": "palette/demo-shakuhachi.m4a",
+   "duration": 9.9
+  },
+  {
+   "file": "palette/demo-shinobue.m4a",
+   "duration": 5.9
+  },
+  {
+   "file": "palette/demo-taiko.m4a",
+   "duration": 13
+  },
+  {
+   "file": "palette/demo-trap-808.m4a",
+   "duration": 10.7
+  },
+  {
+   "file": "palette/demo-lofi-kit.m4a",
+   "duration": 10.6
+  }
+ ]
+}

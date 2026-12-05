@@ -1,6 +1,8 @@
 // The game itself: the loop, the swipe that becomes a cut, the idols, the waves, the camera and the HUD.
 (function () {
   'use strict';
+  // ?view=music is the page where the soundtrack is listened to on its own
+  if (/[?&]view=music\b/.test(location.search)) { location.replace(document.querySelector('script[src="game.js"]') ? 'music.html' : 'dist/music.html'); return; }
   const $ = (id) => document.getElementById(id);
   const canvas = $('gl'), ink = $('ink'), stage = $('stage');
   let renderer;
@@ -329,6 +331,7 @@
     $('choiceTitle').textContent = kind === 'boon' ? 'Дар' : 'Закалка';
     $('choiceText').textContent = kind === 'boon' ? 'Фонарь горит. Выбери, чему научится один из приёмов.' : 'Фонарь горит. Выбери, что станет крепче.';
     $('levelup').hidden = false;
+    SFX.scene('choice');
     swipe = null; stick = null; showStick();
     for (const k in keys) keys[k] = false;
     S.focusHeld = false;
@@ -342,6 +345,7 @@
     S.choosing = false; S.choice = null;
     $('levelup').hidden = true;
     hudKey = '';
+    SFX.sting('level_up'); SFX.scene(sceneOf(S.type));
     if (S.phase === 'reward') openGates();
   }
 
@@ -1517,7 +1521,7 @@
       P.act = { id: 'rise', t: 0, pose: 'leap', slow: 0.2, hidden: false, step: 0 }; P.invul = Math.max(P.invul, 0.8);
       for (let i = 0; i < 3; i++) TRAILS.add({ p: [P.x, 0.1 + i * 0.7, P.z], f: [1, 0, 0], s: [0, 0, 1], a0: -Math.PI, a1: Math.PI, r0: 0.3, r1: 1.2, T: 0.02, hold: 0, fade: 0.5, colA: style.trailA, colB: style.trailB, flame: 1, gain: 1.3, grow: 7 });
       FLARES.add(P.x, 1.5, P.z, style.trailA, 11, 1.0, 18, P); SCORCH.add(P.x, P.z, 3, 3, 6, 1); SFX.erupt();
-      banner('Перегрузка');
+      banner('Перегрузка'); SFX.sting('overload_start');
     } else {
       const [ax, az] = aimDir();
       P.yaw = Math.atan2(ax, az); P.stance = 1;
@@ -1552,6 +1556,7 @@
     if (P.hp <= 0) die();
   }
   function die() {
+    SFX.scene(null); SFX.sting('defeat', 'now');
     P.hp = 0; P.dead = true; S.focusOn = false; P.act = null; P.y = 0; katana.visible = true; $('abils').hidden = true;
     const rig = P.rig;
     rig.root.updateMatrixWorld(true);
@@ -1597,6 +1602,8 @@
 
   // ---- the run: one act, a chain of clearings. Each is fought clear, its lantern lights, a reward is taken, and one of two gates is chosen.
   const LAST = 9; // the clearing where the Tree waits
+  // the music of each kind of clearing: the easy drive, its darker twin for strong spirits, the fierce one for the Tree, stillness at a shrine
+  const sceneOf = (type) => (type === 'boss' ? 'boss' : type === 'elite' ? 'strong' : type === 'rest' ? 'choice' : 'glade');
   const COST = { grunt: 1, imp: 0.55, thrower: 1.6, shield: 1.9, bomber: 1.3, ninja: 2.3, brute: 2.7 }; // what each kind takes out of a clearing's budget
   const FROM = { grunt: 1, imp: 1, shield: 2, thrower: 3, bomber: 3, ninja: 4, brute: 5 };                 // and the clearing it is first met in
   const REWARD = { boon: ['Дар', 'новая сила для одного из приёмов'], temper: ['Закалка', 'клинок и тело станут крепче'], heal: ['Лечение', 'раны затянутся'] };
@@ -1658,11 +1665,13 @@
     else { S.phase = 'fight'; S.queue = S.groups.shift().slice().reverse(); banner(opt.type === 'boss' ? 'Древо' : opt.type === 'elite' ? 'Поляна ' + n + ': сильные духи' : 'Поляна ' + n); }
     if (n > S.best) { S.best = n; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ } }
     SFX.gong(); hudKey = '';
+    SFX.scene(sceneOf(opt.type)); SFX.expect('choice'); if (opt.type !== 'rest') SFX.sting('glade_start');
   }
   function roomCleared() {
     S.phase = 'cleared'; S.rewardAt = S.real + 1.2; S.slowT = Math.max(S.slowT, 0.5);
     lightBeacon(true);
     banner(S.type === 'boss' ? 'Древо повержено' : 'Поляна очищена');
+    if (S.type !== 'boss') SFX.sting('glade_cleared');
   }
   // the reward of a clearing comes when it is won, and at no other time
   function giveReward() {
@@ -1673,7 +1682,7 @@
     if (S.reward === 'heal') { mend(0.45); banner('Раны затянулись'); openGates(); return; }
     S.phase = 'reward'; openChoice(S.reward);
   }
-  function openGates() { S.phase = 'open'; setGates(plan(S.room + 1)); SFX.gong(); }
+  function openGates() { S.phase = 'open'; setGates(plan(S.room + 1)); SFX.gong(); SFX.expect(sceneOf(S.exits[0].type)); }
   function leave(i) { S.phase = 'leave'; S.trans = { t: 0, to: S.exits[i], done: false }; SFX.dash(); }
   function tally(won) {
     const box = $('deadStats'), t = Math.floor(S.playT || 0), gifts = Object.keys(P.boon).length;
@@ -1688,7 +1697,7 @@
   function win() {
     S.won = true; S.mode = 'dead'; S.phase = 'won'; S.focusOn = false; $('abils').hidden = true;
     S.best = LAST + 1; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ }
-    banner('Лес пройден'); SFX.gong();
+    banner('Лес пройден'); SFX.gong(); SFX.scene(null); SFX.sting('victory', 'now');
     setTimeout(() => { if (S.won && S.mode === 'dead') tally(true); }, 2200);
   }
   function updateRoom(dt) {
@@ -1819,7 +1828,7 @@
   });
   window.addEventListener('keyup', (ev) => { keys[ev.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; S.focusHeld = false; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') pause(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') pause(true); SFX.background(document.hidden); });
   $('start').addEventListener('click', () => begin());
   $('again').addEventListener('click', () => begin());
   $('restart').addEventListener('click', () => begin());
@@ -1862,6 +1871,7 @@
     S.paused = on; swipe = null; stick = null; showStick();
     for (const k in keys) keys[k] = false;
     S.focusHeld = false;
+    if (on) { S.heat = 0; SFX.music(0, false); } // the music steps back to the night alone while the game waits
     if (on) { const gifts = BOONS.filter((b) => P.boon[b.id]).map((b) => b.name); $('pauseLine').textContent = 'Поляна ' + S.room + ' из ' + LAST + ' · сражено ' + S.kills + (gifts.length ? ' · дары: ' + gifts.join(', ') : ''); }
     show(on ? 'pause' : null);
   }
@@ -1874,6 +1884,7 @@
     Object.assign(S, { mode: 'title', paused: false, choosing: false, choice: null, arsenal: false, demoQ: null, focusOn: false, scale: 1, slowT: 0, stop: 0, queue: [], groups: [], ult: 0, flash: 0 });
     $('hud').hidden = true; $('abils').hidden = true; $('levelup').hidden = true; $('hint').classList.add('gone'); $('banner').classList.remove('on');
     bestLine(); show('title');
+    SFX.scene('menu'); SFX.music(0, false);
   }
   // ---- settings, kept between visits
   const OPT = { sfx: 80, music: 45, gfx: TOUCH ? 'mid' : 'high', shake: 100, flash: true };
@@ -2180,8 +2191,12 @@
       if (tr.t >= 0.85) { S.trans = null; $('fade').style.opacity = 0; }
     }
     if (S.mode === 'play' && !P.dead) S.playT += dtR;
-    const fight = S.mode === 'play' && !P.dead && enemies.some((e) => !e.dead) ? 1 : 0;
-    if (fight !== S.heat) { S.heat = fight; SFX.music(fight); }
+    { // how hot the music is: what still stands against him, how lately a blow landed, and the flame on the blade
+      let load = 0; if (S.mode === 'play' && !P.dead) for (const e of enemies) if (!e.dead) load += e.kind === 'imp' ? 0.5 : e.kind === 'colossus' ? 6 : 1;
+      if (load > 0 || S.real - P.heatAt < 0.3) S.fightAt = S.real;
+      const hot = S.mode === 'play' && !P.dead ? MUSIC.intensity({ alive: load, sinceFight: S.real - (S.fightAt == null ? -99 : S.fightAt), flame: P.heat }) : 0, ov = !!P.over && S.mode === 'play';
+      if (Math.abs(hot - (S.heat || 0)) > 0.02 || ov !== S.heatOver) { S.heat = hot; S.heatOver = ov; SFX.music(hot, ov); }
+    }
     // slowed time: held on purpose while there is focus left, and for a breath after a kill
     const wantFocus = (S.focusHeld || keys.ShiftLeft || keys.ShiftRight || focusBtn) && S.mode === 'play' && !P.dead;
     if (!wantFocus) S.focusLock = false;
