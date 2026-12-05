@@ -1,0 +1,72 @@
+[
+ {
+  "name": "1-traditional",
+  "sec": 41.5,
+  "lufs": -16.1,
+  "peak": -3.3,
+  "kB": 656
+ },
+ {
+  "name": "2-lofi-chill-drive",
+  "sec": 38.1,
+  "lufs": -16.1,
+  "peak": -4.1,
+  "kB": 626
+ },
+ {
+  "name": "3-aggressive",
+  "sec": 38.1,
+  "lufs": -16.1,
+  "peak": -1.9,
+  "kB": 644
+ },
+ {
+  "name": "demo-shamisen",
+  "sec": 11.7,
+  "lufs": -16.1,
+  "peak": -2.6,
+  "kB": 195
+ },
+ {
+  "name": "demo-koto",
+  "sec": 11.1,
+  "lufs": -16,
+  "peak": -2.5,
+  "kB": 174
+ },
+ {
+  "name": "demo-shakuhachi",
+  "sec": 9.9,
+  "lufs": -16.1,
+  "peak": -7.7,
+  "kB": 156
+ },
+ {
+  "name": "demo-shinobue",
+  "sec": 5.9,
+  "lufs": -16,
+  "peak": -8.8,
+  "kB": 91
+ },
+ {
+  "name": "demo-taiko",
+  "sec": 13,
+  "lufs": -16,
+  "peak": -3,
+  "kB": 208
+ },
+ {
+  "name": "demo-trap-808",
+  "sec": 10.7,
+  "lufs": -16,
+  "peak": -6,
+  "kB": 172
+ },
+ {
+  "name": "demo-lofi-kit",
+  "sec": 10.6,
+  "lufs": -16,
+  "peak": -3.8,
+  "kB": 173
+ }
+]

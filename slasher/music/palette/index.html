@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Палитра музыки ронина</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Golos+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* The game's own colours and faces. One column of tracks, each a card with a player; the three directions first, the instruments after. */
+:root {
+  --night: #170f20; --plate: #231831; --line: rgba(255, 196, 140, 0.28); --ink: #fff2e0; --dim: #dcbfa4; --ember: #ff8a3c;
+  --display: "Dela Gothic One", "Arial Black", Impact, sans-serif; --ui: "Golos Text", "Segoe UI", Roboto, Arial, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--night); color: var(--ink); font: 16px/1.5 var(--ui); }
+main { max-width: 680px; margin: 0 auto; padding: 28px 18px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1 { margin: 0; font: 400 clamp(30px, 8vw, 46px)/1.05 var(--display); text-wrap: balance; text-shadow: 0 0 30px rgba(255, 138, 60, 0.45); }
+h2 { margin: 0; font: 400 20px/1.2 var(--display); color: var(--ember); }
+h3 { margin: 0; font: 600 18px/1.25 var(--ui); }
+p { margin: 0; color: var(--dim); max-width: 65ch; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.facts li { border: 1px solid var(--line); padding: 4px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.card { background: var(--plate); border-left: 3px solid var(--ember); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.card.small { border-left-color: var(--line); padding: 12px 16px; }
+.num { font: 400 14px/1 var(--display); color: var(--ember); }
+audio { width: 100%; height: 40px; }
+.ask { border: 1px solid var(--line); padding: 16px; }
+.ask p { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:12px">
+    <h1>Палитра музыки</h1>
+    <p>Одна и та же тема в трёх настроениях. Послушайте и выберите направление или смесь, по нему будет написан весь саундтрек.</p>
+    <ul class="facts"><li>ре, мияко-буси: D E♭ G A B♭</li><li>96 ударов в минуту</li><li>всё синтезировано кодом</li></ul>
+  </header>
+  <section>
+    <h2>Три направления</h2>
+    <div class="card"><span class="num">1</span><h3>Традиционное и таинственное</h3><p>Кото, сякухати, лёгкий тайко, много воздуха. Тема звучит у флейты вдвое медленнее.</p><audio controls preload="none" src="1-traditional.m4a"></audio></div>
+    <div class="card"><span class="num">2</span><h3>Лоу-фай Япония, спокойный драйв</h3><p>Сямисэн ведёт тему чуть позади расслабленного бита, мягкий бас, треск пластинки.</p><audio controls preload="none" src="2-lofi-chill-drive.m4a"></audio></div>
+    <div class="card"><span class="num">3</span><h3>Агрессивное</h3><p>Риффы сямисэна, тайко, трэп-ударные и 808. Для боя и «Перегрузки».</p><audio controls preload="none" src="3-aggressive.m4a"></audio></div>
+  </section>
+  <section>
+    <h2>Инструменты по одному</h2>
+    <div class="card small"><h3>Сямисэн</h3><audio controls preload="none" src="demo-shamisen.m4a"></audio></div>
+    <div class="card small"><h3>Кото</h3><audio controls preload="none" src="demo-koto.m4a"></audio></div>
+    <div class="card small"><h3>Сякухати</h3><audio controls preload="none" src="demo-shakuhachi.m4a"></audio></div>
+    <div class="card small"><h3>Синобуэ</h3><audio controls preload="none" src="demo-shinobue.m4a"></audio></div>
+    <div class="card small"><h3>Тайко: одайко, средний, симэ, «ка»</h3><audio controls preload="none" src="demo-taiko.m4a"></audio></div>
+    <div class="card small"><h3>Трэп-ударные и 808</h3><audio controls preload="none" src="demo-trap-808.m4a"></audio></div>
+    <div class="card small"><h3>Мягкие ударные и бас</h3><audio controls preload="none" src="demo-lofi-kit.m4a"></audio></div>
+  </section>
+  <section class="ask">
+    <h2>Что ответить</h2>
+    <p>Номер направления для поляны и для боя, например «2 в покое, 3 в бою». Если какой-то инструмент звучит не так, назовите его.</p>
+  </section>
+</main>
+<script>
+// one player at a time
+const players = [...document.querySelectorAll('audio')];
+for (const a of players) a.addEventListener('play', () => { for (const b of players) if (b !== a) b.pause(); });
+</script>
+</body>
+</html>
