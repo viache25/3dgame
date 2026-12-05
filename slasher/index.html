@@ -1674,9 +1674,163 @@ function buildWorld(scene, opt) {
   };
 }
 
+// The recorded soundtrack and the player that fits it to the fight. A track is one or several stems of the same length that loop together;
+// how loud each stem is follows the game. Changes of track and the short stingers wait for the next bar or beat, so nothing lands across the music.
+// Plain Web Audio, no library. The same file is loaded by the game, by the listening page and by the tests in Node.
+const MUSIC = (function () {
+  const clamp01 = (x) => Math.min(1, Math.max(0, x)), smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+  /**
+   * How loud each layer is. The night is always there; the beat comes in as soon as anything stirs; the shamisen and the drums of the fight
+   * come in when it is a fight; the overload layer is only for the overload.
+   */
+  function layerGains(intensity, overload) {
+    const i = clamp01(intensity);
+    return { main: 1, base: 1, pulse: smooth((i - 0.08) / 0.27), combat: smooth((i - 0.5) / 0.3), overload: overload ? 1 : 0 };
+  }
+  /**
+   * How hot the game is, 0..1. alive: how much is still standing against him (a count, heavy ones count for more);
+   * sinceFight: seconds since a blow last landed either way; flame: the blade's own meter.
+   */
+  function intensity(g) {
+    const alive = clamp01((g.alive || 0) / 6), recent = clamp01(1 - (g.sinceFight == null ? 99 : g.sinceFight) / 6);
+    return clamp01((alive > 0 ? 0.2 : 0) + 0.5 * alive + 0.3 * recent + 0.2 * clamp01(g.flame || 0));
+  }
+  /** The first line of the grid (bars or beats counted from `start`) that is at least `lead` seconds away. With no grid: as soon as possible. */
+  function nextBoundary(now, start, unit, lead) {
+    lead = lead == null ? 0.06 : lead;
+    if (start == null || !(unit > 0)) return now + lead;
+    return start + Math.max(0, Math.ceil((now + lead - start) / unit - 1e-9)) * unit;
+  }
+  /** Which of the manifest's formats this browser will decode. AAC first: it is the one iOS is sure of. */
+  function pickFormat(formats) {
+    try {
+      const a = document.createElement('audio');
+      if (formats.indexOf('m4a') >= 0 && a.canPlayType('audio/mp4; codecs="mp4a.40.2"')) return 'm4a';
+      if (formats.indexOf('ogg') >= 0 && a.canPlayType('audio/ogg; codecs="vorbis"')) return 'ogg';
+    } catch (e) { /* no document: a test */ }
+    return formats[0];
+  }
+  /**
+   * A player. o: { ctx, out, manifest, url, load } — `out` is the node the music goes to (its gain is the music volume of the settings),
+   * `load(file)` may replace the fetch-and-decode, for tests.
+   */
+  function create(o) {
+    const ctx = o.ctx, man = o.manifest, bar = man.bar, beat = man.beat, ext = o.ext || pickFormat(man.formats || ['m4a']);
+    const duckNode = ctx.createGain(), tracksBus = ctx.createGain(), stingBus = ctx.createGain();
+    tracksBus.connect(duckNode); duckNode.connect(o.out); stingBus.connect(o.out);
+    const decode = (buf) => new Promise((ok, bad) => { const p = ctx.decodeAudioData(buf, ok, bad); if (p && p.catch) p.catch(bad); });
+    const fetchFile = o.load || ((file) => fetch((o.url || '') + file + '.' + ext).then((r) => { if (!r.ok) throw new Error(file + ': ' + r.status); return r.arrayBuffer(); }).then(decode));
+    const bufs = new Map(), loading = new Map(), stings = new Map(); // decoded tracks: only the one playing and the one expected next are kept
+    let cur = null, want = null, next = null, level = 0, over = false, paused = false, serial = 0;
+    function loadTrack(name) {
+      if (bufs.has(name)) return Promise.resolve(bufs.get(name));
+      if (loading.has(name)) return loading.get(name);
+      const def = man.tracks[name], names = Object.keys(def.stems);
+      const p = Promise.all(names.map((s) => fetchFile(def.stems[s]))).then((list) => {
+        const set = {}; names.forEach((s, i) => { set[s] = list[i]; });
+        loading.delete(name); if (name === want || name === next || (cur && cur.name === name)) bufs.set(name, set);
+        return set;
+      }, (e) => { loading.delete(name); throw e; });
+      loading.set(name, p); return p;
+    }
+    function prune() { for (const k of Array.from(bufs.keys())) if (k !== want && k !== next && !(cur && cur.name === k)) bufs.delete(k); }
+    function setGains(tr, when, quick) {
+      const g = layerGains(level, over);
+      for (const s of Object.keys(tr.gains)) {
+        const v = g[s] == null ? 1 : g[s], node = tr.gains[s];
+        if (quick) { node.gain.value = v; node.target = v; continue; }
+        if (Math.abs((node.target == null ? -1 : node.target) - v) < 0.004) continue;
+        // a layer comes in quicker than it leaves; the overload is quickest of all
+        const tau = s === 'overload' ? (v > node.target ? 0.05 : 0.3) : v > node.target ? 0.25 : 0.9;
+        node.gain.setTargetAtTime(v, when, tau); node.target = v;
+      }
+    }
+    function startTrack(name, set, when) {
+      const def = man.tracks[name], tr = { name, def, start: when, bus: ctx.createGain(), gains: {}, sources: [] };
+      tr.bus.connect(tracksBus);
+      for (const s of Object.keys(def.stems)) {
+        const src = ctx.createBufferSource(), g = ctx.createGain();
+        src.buffer = set[s]; src.loop = true; src.loopStart = def.loopStart; src.loopEnd = def.loopEnd;
+        src.connect(g); g.connect(tr.bus); tr.gains[s] = g; tr.sources.push(src);
+      }
+      setGains(tr, when, true);
+      for (const src of tr.sources) src.start(when, def.loopStart); // every stem from the same instant and the same place: they stay together to the sample
+      return tr;
+    }
+    function endTrack(tr, when, fade) {
+      tr.bus.gain.setValueAtTime(1, when); tr.bus.gain.linearRampToValueAtTime(0, when + fade);
+      for (const src of tr.sources) { try { src.stop(when + fade + 0.05); } catch (e) { /* already stopped */ } }
+      tr.ended = when;
+    }
+    /** Change to a track on the next bar line. null fades the music out. The same track again does nothing. */
+    function play(name, opt) {
+      if (name === want) return Promise.resolve(cur);
+      want = name; const my = ++serial;
+      if (name == null) { if (cur) { endTrack(cur, ctx.currentTime, (opt && opt.fade) || 1.2); cur = null; } prune(); return Promise.resolve(null); }
+      if (!man.tracks[name]) return Promise.reject(new Error('no track ' + name));
+      return loadTrack(name).then((set) => {
+        if (my !== serial) return cur; // something else was asked for while this was loading
+        bufs.set(name, set);
+        const when = cur ? nextBoundary(ctx.currentTime, cur.start, bar) : ctx.currentTime + 0.08;
+        if (cur) endTrack(cur, when - 0.03, (opt && opt.fade) || 0.4);
+        cur = startTrack(name, set, when); prune();
+        return cur;
+      });
+    }
+    /** Get a track ready without playing it. Only one is kept waiting. */
+    function preload(name) { if (!man.tracks[name] || name === next) return Promise.resolve(); next = name; prune(); return loadTrack(name).then(() => {}, () => {}); }
+    function loadSting(name) {
+      if (!stings.has(name)) stings.set(name, fetchFile(man.stingers[name].file));
+      return stings.get(name);
+    }
+    /** A one-shot in the same key. quant: 'beat' (default), 'bar' or 'now'. Resolves with the time it was set for. */
+    function stinger(name, quant) {
+      if (!man.stingers[name]) return Promise.reject(new Error('no stinger ' + name));
+      return loadSting(name).then((buf) => {
+        const now = ctx.currentTime, when = quant === 'now' || !cur ? now + 0.03 : nextBoundary(now, cur.start, quant === 'bar' ? bar : beat, 0.03);
+        const src = ctx.createBufferSource(); src.buffer = buf; src.connect(stingBus); src.start(when);
+        return when;
+      });
+    }
+    const api = {
+      play, preload, stinger,
+      preloadStingers() { return Promise.all(Object.keys(man.stingers).map((n) => loadSting(n).catch(() => null))); },
+      /** 0..1 from the game; the layers follow with a fade. */
+      setIntensity(x) { level = clamp01(x); if (cur) setGains(cur, ctx.currentTime); },
+      setOverload(on) { on = !!on; if (on === over) return; over = on; if (cur) setGains(cur, ctx.currentTime); },
+      /** Step back under a loud effect: down by `depth` at once, back over about half a second after `hold`. */
+      duck(depth, hold) {
+        const t = ctx.currentTime, g = duckNode.gain;
+        if (g.cancelScheduledValues) g.cancelScheduledValues(t);
+        g.setTargetAtTime(1 - clamp01(depth == null ? 0.5 : depth), t, 0.015); g.setTargetAtTime(1, t + (hold == null ? 0.35 : hold), 0.2);
+      },
+      /** The page went to the background: the clock of the audio stops, and with it every loop and everything already scheduled. */
+      pause() { if (paused) return; paused = true; if (ctx.suspend) ctx.suspend(); },
+      resume() { if (!paused) return; paused = false; if (ctx.resume) ctx.resume(); },
+      /** Where the music is: for the game's tests and the listening page. */
+      state() {
+        const t = ctx.currentTime, on = cur && t >= cur.start;
+        return { track: cur ? cur.name : null, want, next, paused, intensity: level, overload: over, start: cur ? cur.start : null, bar: on ? Math.floor((t - cur.start) / bar) % cur.def.bars : 0, beat: on ? Math.floor((t - cur.start) / beat) % 4 : 0, loaded: Array.from(bufs.keys()), gains: cur ? Object.fromEntries(Object.keys(cur.gains).map((s) => [s, cur.gains[s].target])) : {}, ext };
+      },
+      manifest: man,
+    };
+    return api;
+  }
+  /** Find the music next to the page and make a player for it. Resolves with null if there is none (the page opened as a file, say). */
+  function open(o) {
+    const bases = o.bases || ['music/', 'dist/music/'];
+    const tryBase = (i) => (i >= bases.length ? Promise.resolve(null) : fetch(bases[i] + 'music.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((manifest) => create(Object.assign({}, o, { manifest, url: bases[i] })), () => tryBase(i + 1)));
+    try { return tryBase(0); } catch (e) { return Promise.resolve(null); }
+  }
+  return { layerGains, intensity, nextBoundary, pickFormat, create, open };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = MUSIC;
+
 // Every sound is made on the spot from noise and sine waves; there are no recordings.
 const SFX = (function () {
   let ac = null, out = null, lp = null, fx = null, mus = null, noise = null, wind = null, lastThud = 0, muted = false, fxVol = 0.8, musVol = 0.45, heat = 0, beat = 0, nextT = 0, bed = null;
+  // the recorded soundtrack: null until it is found next to the page; 'none' if there is none, and then the old track below plays itself
+  let score = null, scoreState = 'idle', scene = null, nextScene = null, level = 0, over = false;
   function start() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -1690,6 +1844,7 @@ const SFX = (function () {
     mus = ac.createGain(); mus.gain.value = musVol; mus.connect(lp); // the track under it
     nextT = ac.currentTime + 0.15;
     setInterval(track, 70);
+    openScore();
     noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -1723,8 +1878,19 @@ const SFX = (function () {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(mus); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
+  function openScore() {
+    if (scoreState !== 'idle' || typeof MUSIC === 'undefined' || typeof fetch === 'undefined') { if (scoreState === 'idle') scoreState = 'none'; return; }
+    scoreState = 'loading';
+    MUSIC.open({ ctx: ac, out: mus }).then((p) => {
+      if (!p) { scoreState = 'none'; return; }
+      score = p; scoreState = 'ready'; p.preloadStingers();
+      p.setIntensity(level); p.setOverload(over);
+      if (scene) p.play(scene).catch(() => {}); if (nextScene) p.preload(nextScene);
+    }, () => { scoreState = 'none'; });
+  }
+  const duck = (d, h) => { if (score) score.duck(d, h); };
   function track() {
-    if (!ac || ac.state !== 'running') return;
+    if (!ac || ac.state !== 'running' || scoreState !== 'none') return;
     if (nextT < ac.currentTime) nextT = ac.currentTime + 0.05; // the tab was asleep: pick the beat up from now
     while (nextT < ac.currentTime + 0.25) {
       const s = beat % 16, root = ROOTS[Math.floor(beat / 16) % 4], t = nextT, hot = heat > 0.5, b = BASS[s];
@@ -1784,7 +1950,17 @@ const SFX = (function () {
     mute(m) { muted = m; if (out) out.gain.value = m ? 0 : 0.9; },
     volume(v) { fxVol = v; if (fx) fx.gain.value = v; },
     musicVolume(v) { musVol = v; if (mus) mus.gain.value = v; },
-    music(h) { heat = h; },
+    /** How hot the fight is, 0..1, and whether the blade is overloaded: the layers of the music follow. */
+    music(h, o) { heat = h > 0.5 ? 1 : 0; level = h; over = !!o; if (score) { score.setIntensity(h); score.setOverload(over); } },
+    /** Which piece plays: 'menu', 'glade', 'strong', 'boss', 'choice', or null for none. It changes on the next bar. */
+    scene(name) { scene = name; if (score) score.play(name).catch(() => {}); },
+    /** The piece expected after this one, to have it decoded in time. */
+    expect(name) { nextScene = name; if (score) score.preload(name); },
+    /** A short phrase over the music, on the next beat (or 'bar', or 'now'). */
+    sting(name, quant) { if (score && !muted) score.stinger(name, quant).catch(() => {}); },
+    /** The page is hidden or back: the audio clock stops and starts, music and effects together. */
+    background(hidden) { if (!ac) return; if (hidden) { if (ac.state === 'running') ac.suspend(); } else if (ac.state !== 'running') ac.resume(); },
+    score: () => score, scoreState: () => scoreState,
     blade(k) { if (bed) bed.gain.setTargetAtTime(k, ac.currentTime, 0.06); }, // how loud the fire on the blade is just now
     slow(k) { if (ac) lp.frequency.setTargetAtTime(k < 0.5 ? 1100 : 18000, now(), 0.08); },
     // a swing: the blade through the air, its edge, the steel singing a little, and under that the fire it carries
@@ -1820,14 +1996,14 @@ const SFX = (function () {
     // the blade goes home: a click, and then everything it passed through lets go
     sheath() { if (ok()) { tone(1900, 0.05, 0.3, 'square', 900); burst(2600, 2.0, 'bandpass', 0.05, 0.3); tone(70, 0.5, 0.5, 'sine', 30, 0.04); burst(500, 0.7, 'lowpass', 0.45, 0.45, 80, 0.04); } },
     // the whirl: the blade going round and round, each pass a little higher, over one long breath of fire
-    vortex() { if (ok()) { roar(1.0, 0.8, 220, 2400, 0); for (let i = 0; i < 5; i++) whoosh(0.2, 0.5, 500 + i * 110, 2800 + i * 450, i * 0.155); tone(55, 0.9, 0.3, 'sine', 110); } },
+    vortex() { if (ok()) { duck(0.35, 0.7); roar(1.0, 0.8, 220, 2400, 0); for (let i = 0; i < 5; i++) whoosh(0.2, 0.5, 500 + i * 110, 2800 + i * 450, i * 0.155); tone(55, 0.9, 0.3, 'sine', 110); } },
     // fire let go all at once
-    erupt() { if (ok()) { roar(0.9, 1.0, 160, 2600, 0); roar(0.5, 0.6, 700, 5200, 0.02); burst(300, 0.7, 'lowpass', 0.5, 0.6, 50); tone(60, 0.6, 0.55, 'sine', 28); } },
-    wave() { if (ok()) { roar(1.1, 0.95, 200, 2200, 0); roar(0.8, 0.5, 900, 4200, 0.04); tone(70, 0.7, 0.4, 'sine', 34); } },
+    erupt() { if (ok()) { duck(0.45, 0.4); roar(0.9, 1.0, 160, 2600, 0); roar(0.5, 0.6, 700, 5200, 0.02); burst(300, 0.7, 'lowpass', 0.5, 0.6, 50); tone(60, 0.6, 0.55, 'sine', 28); } },
+    wave() { if (ok()) { duck(0.45, 0.5); roar(1.1, 0.95, 200, 2200, 0); roar(0.8, 0.5, 900, 4200, 0.04); tone(70, 0.7, 0.4, 'sine', 34); } },
     shot() { if (ok()) { tone(1500, 0.14, 0.14, 'sawtooth', 300); burst(3000, 1.2, 'bandpass', 0.08, 0.14, 900); } },
     // steel meets steel and gives nothing
     parry() { if (ok()) { const k = 0.92 + Math.random() * 0.16; tone(3100 * k, 0.4, 0.2, 'sine'); tone(4650 * k, 0.3, 0.12, 'sine'); tone(1240 * k, 0.12, 0.2, 'square', 700); burst(6000, 0.8, 'highpass', 0.05, 0.25); } },
-    quake() { if (ok()) { burst(300, 0.7, 'lowpass', 0.6, 0.55, 50); tone(52, 0.7, 0.5, 'sine', 26); tone(31, 0.9, 0.35, 'sine', 22, 0.03); } },
+    quake() { if (ok()) { duck(0.5, 0.4); burst(300, 0.7, 'lowpass', 0.6, 0.55, 50); tone(52, 0.7, 0.5, 'sine', 26); tone(31, 0.9, 0.35, 'sine', 22, 0.03); } },
     slam() { if (ok()) { burst(420, 0.7, 'lowpass', 0.22, 0.4, 70); tone(64, 0.3, 0.4, 'sine', 34); } },
     hurt() { if (ok()) { tone(160, 0.28, 0.4, 'square', 52); burst(1500, 0.8, 'bandpass', 0.14, 0.25, 400); } },
     dash() { if (ok()) { roar(0.3, 0.4, 400, 2200, 0); burst(500, 0.9, 'bandpass', 0.2, 0.12, 2400); } },
@@ -1840,6 +2016,8 @@ const SFX = (function () {
 // The game itself: the loop, the swipe that becomes a cut, the idols, the waves, the camera and the HUD.
 (function () {
   'use strict';
+  // ?view=music is the page where the soundtrack is listened to on its own
+  if (/[?&]view=music\b/.test(location.search)) { location.replace(document.querySelector('script[src="game.js"]') ? 'music.html' : 'dist/music.html'); return; }
   const $ = (id) => document.getElementById(id);
   const canvas = $('gl'), ink = $('ink'), stage = $('stage');
   let renderer;
@@ -2168,6 +2346,7 @@ const SFX = (function () {
     $('choiceTitle').textContent = kind === 'boon' ? 'Дар' : 'Закалка';
     $('choiceText').textContent = kind === 'boon' ? 'Фонарь горит. Выбери, чему научится один из приёмов.' : 'Фонарь горит. Выбери, что станет крепче.';
     $('levelup').hidden = false;
+    SFX.scene('choice');
     swipe = null; stick = null; showStick();
     for (const k in keys) keys[k] = false;
     S.focusHeld = false;
@@ -2181,6 +2360,7 @@ const SFX = (function () {
     S.choosing = false; S.choice = null;
     $('levelup').hidden = true;
     hudKey = '';
+    SFX.sting('level_up'); SFX.scene(sceneOf(S.type));
     if (S.phase === 'reward') openGates();
   }
 
@@ -3356,7 +3536,7 @@ const SFX = (function () {
       P.act = { id: 'rise', t: 0, pose: 'leap', slow: 0.2, hidden: false, step: 0 }; P.invul = Math.max(P.invul, 0.8);
       for (let i = 0; i < 3; i++) TRAILS.add({ p: [P.x, 0.1 + i * 0.7, P.z], f: [1, 0, 0], s: [0, 0, 1], a0: -Math.PI, a1: Math.PI, r0: 0.3, r1: 1.2, T: 0.02, hold: 0, fade: 0.5, colA: style.trailA, colB: style.trailB, flame: 1, gain: 1.3, grow: 7 });
       FLARES.add(P.x, 1.5, P.z, style.trailA, 11, 1.0, 18, P); SCORCH.add(P.x, P.z, 3, 3, 6, 1); SFX.erupt();
-      banner('Перегрузка');
+      banner('Перегрузка'); SFX.sting('overload_start');
     } else {
       const [ax, az] = aimDir();
       P.yaw = Math.atan2(ax, az); P.stance = 1;
@@ -3391,6 +3571,7 @@ const SFX = (function () {
     if (P.hp <= 0) die();
   }
   function die() {
+    SFX.scene(null); SFX.sting('defeat', 'now');
     P.hp = 0; P.dead = true; S.focusOn = false; P.act = null; P.y = 0; katana.visible = true; $('abils').hidden = true;
     const rig = P.rig;
     rig.root.updateMatrixWorld(true);
@@ -3436,6 +3617,8 @@ const SFX = (function () {
 
   // ---- the run: one act, a chain of clearings. Each is fought clear, its lantern lights, a reward is taken, and one of two gates is chosen.
   const LAST = 9; // the clearing where the Tree waits
+  // the music of each kind of clearing: the easy drive, its darker twin for strong spirits, the fierce one for the Tree, stillness at a shrine
+  const sceneOf = (type) => (type === 'boss' ? 'boss' : type === 'elite' ? 'strong' : type === 'rest' ? 'choice' : 'glade');
   const COST = { grunt: 1, imp: 0.55, thrower: 1.6, shield: 1.9, bomber: 1.3, ninja: 2.3, brute: 2.7 }; // what each kind takes out of a clearing's budget
   const FROM = { grunt: 1, imp: 1, shield: 2, thrower: 3, bomber: 3, ninja: 4, brute: 5 };                 // and the clearing it is first met in
   const REWARD = { boon: ['Дар', 'новая сила для одного из приёмов'], temper: ['Закалка', 'клинок и тело станут крепче'], heal: ['Лечение', 'раны затянутся'] };
@@ -3497,11 +3680,13 @@ const SFX = (function () {
     else { S.phase = 'fight'; S.queue = S.groups.shift().slice().reverse(); banner(opt.type === 'boss' ? 'Древо' : opt.type === 'elite' ? 'Поляна ' + n + ': сильные духи' : 'Поляна ' + n); }
     if (n > S.best) { S.best = n; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ } }
     SFX.gong(); hudKey = '';
+    SFX.scene(sceneOf(opt.type)); SFX.expect('choice'); if (opt.type !== 'rest') SFX.sting('glade_start');
   }
   function roomCleared() {
     S.phase = 'cleared'; S.rewardAt = S.real + 1.2; S.slowT = Math.max(S.slowT, 0.5);
     lightBeacon(true);
     banner(S.type === 'boss' ? 'Древо повержено' : 'Поляна очищена');
+    if (S.type !== 'boss') SFX.sting('glade_cleared');
   }
   // the reward of a clearing comes when it is won, and at no other time
   function giveReward() {
@@ -3512,7 +3697,7 @@ const SFX = (function () {
     if (S.reward === 'heal') { mend(0.45); banner('Раны затянулись'); openGates(); return; }
     S.phase = 'reward'; openChoice(S.reward);
   }
-  function openGates() { S.phase = 'open'; setGates(plan(S.room + 1)); SFX.gong(); }
+  function openGates() { S.phase = 'open'; setGates(plan(S.room + 1)); SFX.gong(); SFX.expect(sceneOf(S.exits[0].type)); }
   function leave(i) { S.phase = 'leave'; S.trans = { t: 0, to: S.exits[i], done: false }; SFX.dash(); }
   function tally(won) {
     const box = $('deadStats'), t = Math.floor(S.playT || 0), gifts = Object.keys(P.boon).length;
@@ -3527,7 +3712,7 @@ const SFX = (function () {
   function win() {
     S.won = true; S.mode = 'dead'; S.phase = 'won'; S.focusOn = false; $('abils').hidden = true;
     S.best = LAST + 1; try { localStorage.setItem('blade-clay-best', String(S.best)); } catch (e) { /* storage may be closed */ }
-    banner('Лес пройден'); SFX.gong();
+    banner('Лес пройден'); SFX.gong(); SFX.scene(null); SFX.sting('victory', 'now');
     setTimeout(() => { if (S.won && S.mode === 'dead') tally(true); }, 2200);
   }
   function updateRoom(dt) {
@@ -3658,7 +3843,7 @@ const SFX = (function () {
   });
   window.addEventListener('keyup', (ev) => { keys[ev.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; S.focusHeld = false; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') pause(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') pause(true); SFX.background(document.hidden); });
   $('start').addEventListener('click', () => begin());
   $('again').addEventListener('click', () => begin());
   $('restart').addEventListener('click', () => begin());
@@ -3701,6 +3886,7 @@ const SFX = (function () {
     S.paused = on; swipe = null; stick = null; showStick();
     for (const k in keys) keys[k] = false;
     S.focusHeld = false;
+    if (on) { S.heat = 0; SFX.music(0, false); } // the music steps back to the night alone while the game waits
     if (on) { const gifts = BOONS.filter((b) => P.boon[b.id]).map((b) => b.name); $('pauseLine').textContent = 'Поляна ' + S.room + ' из ' + LAST + ' · сражено ' + S.kills + (gifts.length ? ' · дары: ' + gifts.join(', ') : ''); }
     show(on ? 'pause' : null);
   }
@@ -3713,6 +3899,7 @@ const SFX = (function () {
     Object.assign(S, { mode: 'title', paused: false, choosing: false, choice: null, arsenal: false, demoQ: null, focusOn: false, scale: 1, slowT: 0, stop: 0, queue: [], groups: [], ult: 0, flash: 0 });
     $('hud').hidden = true; $('abils').hidden = true; $('levelup').hidden = true; $('hint').classList.add('gone'); $('banner').classList.remove('on');
     bestLine(); show('title');
+    SFX.scene('menu'); SFX.music(0, false);
   }
   // ---- settings, kept between visits
   const OPT = { sfx: 80, music: 45, gfx: TOUCH ? 'mid' : 'high', shake: 100, flash: true };
@@ -4019,8 +4206,12 @@ const SFX = (function () {
       if (tr.t >= 0.85) { S.trans = null; $('fade').style.opacity = 0; }
     }
     if (S.mode === 'play' && !P.dead) S.playT += dtR;
-    const fight = S.mode === 'play' && !P.dead && enemies.some((e) => !e.dead) ? 1 : 0;
-    if (fight !== S.heat) { S.heat = fight; SFX.music(fight); }
+    { // how hot the music is: what still stands against him, how lately a blow landed, and the flame on the blade
+      let load = 0; if (S.mode === 'play' && !P.dead) for (const e of enemies) if (!e.dead) load += e.kind === 'imp' ? 0.5 : e.kind === 'colossus' ? 6 : 1;
+      if (load > 0 || S.real - P.heatAt < 0.3) S.fightAt = S.real;
+      const hot = S.mode === 'play' && !P.dead ? MUSIC.intensity({ alive: load, sinceFight: S.real - (S.fightAt == null ? -99 : S.fightAt), flame: P.heat }) : 0, ov = !!P.over && S.mode === 'play';
+      if (Math.abs(hot - (S.heat || 0)) > 0.02 || ov !== S.heatOver) { S.heat = hot; S.heatOver = ov; SFX.music(hot, ov); }
+    }
     // slowed time: held on purpose while there is focus left, and for a breath after a kill
     const wantFocus = (S.focusHeld || keys.ShiftLeft || keys.ShiftRight || focusBtn) && S.mode === 'play' && !P.dead;
     if (!wantFocus) S.focusLock = false;

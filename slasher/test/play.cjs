@@ -15,6 +15,9 @@ const out = (n) => path.join(__dirname, '../out', n);
   p.on('console', (m) => { if (m.type() === 'error' && !/favicon|ERR_FAILED|net::/.test(m.text())) errors.push(m.text()); });
   if (DIST) { await p.route('https://cdn.jsdelivr.net/**', (r) => r.abort()); await p.route('http://local.test/*.js', (r) => r.fulfill({ body: fs.readFileSync(path.join(__dirname, '../dist', new URL(r.request().url()).pathname)), contentType: 'application/javascript' })); }
   else await p.route('https://cdn.jsdelivr.net/npm/three@0.147.0/**', (r) => r.fulfill({ body: fs.readFileSync(path.join(__dirname, '../node_modules/three', r.request().url().split('three@0.147.0/')[1])), contentType: 'application/javascript' }));
+  // the soundtrack sits next to the page, as it does on the site
+  const MIME = { json: 'application/json', ogg: 'audio/ogg', m4a: 'audio/mp4' };
+  await p.route('http://local.test/music/**', (r) => { const f = path.join(__dirname, '../dist/music', new URL(r.request().url()).pathname.slice(7)); if (fs.existsSync(f)) r.fulfill({ body: fs.readFileSync(f), contentType: MIME[f.split('.').pop()] }); else r.abort(); });
   await p.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ body: '', contentType: 'text/css' }));
   await p.route('http://local.test/', (r) => r.fulfill({ body: html, contentType: 'text/html' }));
   await p.goto('http://local.test/');
@@ -531,6 +534,21 @@ const out = (n) => path.join(__dirname, '../out', n);
   assert(st.mode === 'title' && st.sheet === 'title' && st.hud && st.idols === 0 && /Рекорд|пройден/.test(st.best), 'back at the main menu with the record shown: ' + JSON.stringify(st));
   await p.click('#start'); // the cursor is still where the last button was, and whatever it rests on takes the focus, so this is a click
   assert(await p.evaluate(() => __game.S.mode === 'play' && __game.S.sheet === null), 'Play starts a new run');
+  // the music: the recorded soundtrack was found, the clearing has its four layers, the heat and the overload reach them, the menu has its own piece
+  await p.waitForFunction(() => SFX.scoreState() === 'ready' || SFX.scoreState() === 'none', null, { timeout: 30000 });
+  assert(await p.evaluate(() => SFX.scoreState()) === 'ready', 'the soundtrack is found next to the page');
+  await p.waitForFunction(() => SFX.score().state().track === 'glade', null, { timeout: 60000 });
+  await run(2.5);
+  st = await p.evaluate(() => { const s = SFX.score().state(); return { stems: Object.keys(s.gains), next: s.next, heat: s.intensity, alive: __game.enemies.filter((e) => !e.dead).length, gains: s.gains, ext: s.ext }; });
+  assert(st.stems.join() === 'base,pulse,combat,overload' && st.next === 'choice' && st.alive > 0 && st.heat > 0.3 && st.gains.pulse > 0.5 && st.gains.overload === 0, 'a clearing plays in four layers and the fight heats them: ' + JSON.stringify(st));
+  st = await p.evaluate(() => { const g = __game; g.S.ult = 1; g.P.ultId = 'over'; g.P.act = null; g.useUlt(); for (let i = 0; i < 30; i++) g.step(1 / 60); return { over: !!g.P.over, music: SFX.score().state() }; });
+  assert(st.over && st.music.overload && st.music.gains.overload === 1, 'the overload brings its layer in: ' + JSON.stringify(st.music.gains));
+  await run(9);
+  assert(await p.evaluate(() => !__game.P.over && !SFX.score().state().overload && SFX.score().state().gains.overload === 0), 'and it leaves when the overload ends');
+  await p.evaluate(() => __game.toTitle());
+  await p.waitForFunction(() => SFX.score().state().track === 'menu', null, { timeout: 60000 });
+  st = await p.evaluate(() => SFX.score().state());
+  assert(st.intensity === 0 && st.loaded.length <= 2 && st.loaded.indexOf('menu') >= 0, 'the menu has its own piece, and no more than two are kept decoded: ' + JSON.stringify(st.loaded));
   assert.deepStrictEqual(errors, [], 'page errors:\n' + errors.join('\n'));
   console.log('play ok', JSON.stringify(await p.evaluate(() => ({ kills: __game.S.kills, parts: __game.S.parts, room: __game.S.room }))));
   await b.close();

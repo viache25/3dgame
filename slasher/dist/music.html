@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Музыка ронина</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Golos+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* The game's own colours and faces. One column: the adaptive player first (tracks, heat, overload, stingers), then the trailer and the palette. */
+:root {
+  --night: #170f20; --plate: #231831; --line: rgba(255, 196, 140, 0.28); --ink: #fff2e0; --dim: #dcbfa4; --ember: #ff8a3c;
+  --display: "Dela Gothic One", "Arial Black", Impact, sans-serif; --ui: "Golos Text", "Segoe UI", Roboto, Arial, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--night); color: var(--ink); font: 16px/1.5 var(--ui); }
+main { max-width: 680px; margin: 0 auto; padding: 28px 18px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1 { margin: 0; font: 400 clamp(30px, 8vw, 46px)/1.05 var(--display); text-wrap: balance; text-shadow: 0 0 30px rgba(255, 138, 60, 0.45); }
+h2 { margin: 0; font: 400 20px/1.2 var(--display); color: var(--ember); }
+h3 { margin: 0; font: 600 17px/1.25 var(--ui); }
+p { margin: 0; color: var(--dim); max-width: 65ch; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.facts, .row { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.facts li { border: 1px solid var(--line); padding: 4px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+button { font: 600 16px/1.2 var(--ui); color: var(--ink); background: var(--plate); border: 1px solid var(--line); padding: 12px 14px; min-height: 46px; cursor: pointer; flex: 1 1 130px; text-align: left; }
+button small { display: block; font-weight: 400; color: var(--dim); font-size: 13px; }
+button[aria-pressed="true"] { background: var(--ember); color: var(--night); border-color: var(--ember); }
+button[aria-pressed="true"] small { color: var(--night); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.card { background: var(--plate); border-left: 3px solid var(--ember); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.card.small { border-left-color: var(--line); padding: 12px 16px; }
+label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+label span { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--ember); height: 32px; }
+.layers { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; font-size: 14px; color: var(--dim); }
+.bar { height: 8px; background: rgba(255, 196, 140, 0.14); }
+.bar i { display: block; height: 100%; width: 0; background: var(--ember); transition: width 0.25s; }
+#now { font-variant-numeric: tabular-nums; color: var(--ink); min-height: 1.5em; }
+audio { width: 100%; height: 40px; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:12px">
+    <h1>Музыка ронина</h1>
+    <p>Здесь саундтрек играет тот же плеер, что и в игре. Выберите пьесу, двигайте накал и включайте «Перегрузку», чтобы услышать слои.</p>
+    <ul class="facts"><li>ре, мияко-буси: D E♭ G A B♭</li><li>96 ударов в минуту</li><li>такт 2,5 с</li></ul>
+  </header>
+  <section>
+    <h2>Пьесы</h2>
+    <div class="row" id="tracks">
+      <button type="button" data-track="menu" aria-pressed="false">Меню<small>лейтмотив</small></button>
+      <button type="button" data-track="glade" aria-pressed="false">Поляна<small>4 слоя</small></button>
+      <button type="button" data-track="strong" aria-pressed="false">Сильные духи<small>4 слоя</small></button>
+      <button type="button" data-track="boss" aria-pressed="false">Древо<small>4 слоя</small></button>
+      <button type="button" data-track="choice" aria-pressed="false">Закалка и Дар<small>выбор у фонаря</small></button>
+      <button type="button" data-track="" aria-pressed="false">Тишина<small>остановить</small></button>
+    </div>
+    <p id="now" role="status">Нажмите на пьесу. Смена происходит на границе такта.</p>
+    <div class="card">
+      <label for="heat"><span>Накал <b id="heatOut">0%</b></span><input type="range" id="heat" min="0" max="100" value="0"></label>
+      <div class="row"><button type="button" id="over" aria-pressed="false">«Перегрузка»<small>слой включается и уходит</small></button></div>
+      <div class="layers" id="layers" aria-label="Громкость слоёв"></div>
+      <label for="vol"><span>Громкость <b id="volOut">70%</b></span><input type="range" id="vol" min="0" max="100" value="70"></label>
+    </div>
+  </section>
+  <section>
+    <h2>Стингеры</h2>
+    <p>Короткие фразы поверх музыки. Попадают в ближайшую долю.</p>
+    <div class="row" id="stings">
+      <button type="button" data-sting="glade_start">Начало поляны</button>
+      <button type="button" data-sting="glade_cleared">Поляна очищена</button>
+      <button type="button" data-sting="overload_start">«Перегрузка»</button>
+      <button type="button" data-sting="level_up">Дар получен</button>
+      <button type="button" data-sting="defeat">Поражение</button>
+      <button type="button" data-sting="victory">Лес пройден</button>
+    </div>
+  </section>
+  <section>
+    <h2>Трейлер</h2>
+    <div class="card small"><h3>От тишины до полного боя, 59 с</h3><audio controls preload="none" src="music/trailer.m4a"></audio></div>
+  </section>
+  <section>
+    <h2>Палитра</h2>
+    <p>Три направления, из которых выбирали: первое ушло в меню и к фонарю, второе на поляны, третье к Древу.</p>
+    <div class="card small"><h3>1. Традиционное и таинственное</h3><audio controls preload="none" src="music/palette/1-traditional.m4a"></audio></div>
+    <div class="card small"><h3>2. Лоу-фай Япония, спокойный драйв</h3><audio controls preload="none" src="music/palette/2-lofi-chill-drive.m4a"></audio></div>
+    <div class="card small"><h3>3. Агрессивное</h3><audio controls preload="none" src="music/palette/3-aggressive.m4a"></audio></div>
+    <div class="card small"><h3>Сямисэн</h3><audio controls preload="none" src="music/palette/demo-shamisen.m4a"></audio></div>
+    <div class="card small"><h3>Кото</h3><audio controls preload="none" src="music/palette/demo-koto.m4a"></audio></div>
+    <div class="card small"><h3>Сякухати</h3><audio controls preload="none" src="music/palette/demo-shakuhachi.m4a"></audio></div>
+    <div class="card small"><h3>Синобуэ</h3><audio controls preload="none" src="music/palette/demo-shinobue.m4a"></audio></div>
+    <div class="card small"><h3>Тайко</h3><audio controls preload="none" src="music/palette/demo-taiko.m4a"></audio></div>
+    <div class="card small"><h3>Трэп-ударные и 808</h3><audio controls preload="none" src="music/palette/demo-trap-808.m4a"></audio></div>
+    <div class="card small"><h3>Мягкие ударные и бас</h3><audio controls preload="none" src="music/palette/demo-lofi-kit.m4a"></audio></div>
+  </section>
+</main>
+<script>
+// The recorded soundtrack and the player that fits it to the fight. A track is one or several stems of the same length that loop together;
+// how loud each stem is follows the game. Changes of track and the short stingers wait for the next bar or beat, so nothing lands across the music.
+// Plain Web Audio, no library. The same file is loaded by the game, by the listening page and by the tests in Node.
+const MUSIC = (function () {
+  const clamp01 = (x) => Math.min(1, Math.max(0, x)), smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+  /**
+   * How loud each layer is. The night is always there; the beat comes in as soon as anything stirs; the shamisen and the drums of the fight
+   * come in when it is a fight; the overload layer is only for the overload.
+   */
+  function layerGains(intensity, overload) {
+    const i = clamp01(intensity);
+    return { main: 1, base: 1, pulse: smooth((i - 0.08) / 0.27), combat: smooth((i - 0.5) / 0.3), overload: overload ? 1 : 0 };
+  }
+  /**
+   * How hot the game is, 0..1. alive: how much is still standing against him (a count, heavy ones count for more);
+   * sinceFight: seconds since a blow last landed either way; flame: the blade's own meter.
+   */
+  function intensity(g) {
+    const alive = clamp01((g.alive || 0) / 6), recent = clamp01(1 - (g.sinceFight == null ? 99 : g.sinceFight) / 6);
+    return clamp01((alive > 0 ? 0.2 : 0) + 0.5 * alive + 0.3 * recent + 0.2 * clamp01(g.flame || 0));
+  }
+  /** The first line of the grid (bars or beats counted from `start`) that is at least `lead` seconds away. With no grid: as soon as possible. */
+  function nextBoundary(now, start, unit, lead) {
+    lead = lead == null ? 0.06 : lead;
+    if (start == null || !(unit > 0)) return now + lead;
+    return start + Math.max(0, Math.ceil((now + lead - start) / unit - 1e-9)) * unit;
+  }
+  /** Which of the manifest's formats this browser will decode. AAC first: it is the one iOS is sure of. */
+  function pickFormat(formats) {
+    try {
+      const a = document.createElement('audio');
+      if (formats.indexOf('m4a') >= 0 && a.canPlayType('audio/mp4; codecs="mp4a.40.2"')) return 'm4a';
+      if (formats.indexOf('ogg') >= 0 && a.canPlayType('audio/ogg; codecs="vorbis"')) return 'ogg';
+    } catch (e) { /* no document: a test */ }
+    return formats[0];
+  }
+  /**
+   * A player. o: { ctx, out, manifest, url, load } — `out` is the node the music goes to (its gain is the music volume of the settings),
+   * `load(file)` may replace the fetch-and-decode, for tests.
+   */
+  function create(o) {
+    const ctx = o.ctx, man = o.manifest, bar = man.bar, beat = man.beat, ext = o.ext || pickFormat(man.formats || ['m4a']);
+    const duckNode = ctx.createGain(), tracksBus = ctx.createGain(), stingBus = ctx.createGain();
+    tracksBus.connect(duckNode); duckNode.connect(o.out); stingBus.connect(o.out);
+    const decode = (buf) => new Promise((ok, bad) => { const p = ctx.decodeAudioData(buf, ok, bad); if (p && p.catch) p.catch(bad); });
+    const fetchFile = o.load || ((file) => fetch((o.url || '') + file + '.' + ext).then((r) => { if (!r.ok) throw new Error(file + ': ' + r.status); return r.arrayBuffer(); }).then(decode));
+    const bufs = new Map(), loading = new Map(), stings = new Map(); // decoded tracks: only the one playing and the one expected next are kept
+    let cur = null, want = null, next = null, level = 0, over = false, paused = false, serial = 0;
+    function loadTrack(name) {
+      if (bufs.has(name)) return Promise.resolve(bufs.get(name));
+      if (loading.has(name)) return loading.get(name);
+      const def = man.tracks[name], names = Object.keys(def.stems);
+      const p = Promise.all(names.map((s) => fetchFile(def.stems[s]))).then((list) => {
+        const set = {}; names.forEach((s, i) => { set[s] = list[i]; });
+        loading.delete(name); if (name === want || name === next || (cur && cur.name === name)) bufs.set(name, set);
+        return set;
+      }, (e) => { loading.delete(name); throw e; });
+      loading.set(name, p); return p;
+    }
+    function prune() { for (const k of Array.from(bufs.keys())) if (k !== want && k !== next && !(cur && cur.name === k)) bufs.delete(k); }
+    function setGains(tr, when, quick) {
+      const g = layerGains(level, over);
+      for (const s of Object.keys(tr.gains)) {
+        const v = g[s] == null ? 1 : g[s], node = tr.gains[s];
+        if (quick) { node.gain.value = v; node.target = v; continue; }
+        if (Math.abs((node.target == null ? -1 : node.target) - v) < 0.004) continue;
+        // a layer comes in quicker than it leaves; the overload is quickest of all
+        const tau = s === 'overload' ? (v > node.target ? 0.05 : 0.3) : v > node.target ? 0.25 : 0.9;
+        node.gain.setTargetAtTime(v, when, tau); node.target = v;
+      }
+    }
+    function startTrack(name, set, when) {
+      const def = man.tracks[name], tr = { name, def, start: when, bus: ctx.createGain(), gains: {}, sources: [] };
+      tr.bus.connect(tracksBus);
+      for (const s of Object.keys(def.stems)) {
+        const src = ctx.createBufferSource(), g = ctx.createGain();
+        src.buffer = set[s]; src.loop = true; src.loopStart = def.loopStart; src.loopEnd = def.loopEnd;
+        src.connect(g); g.connect(tr.bus); tr.gains[s] = g; tr.sources.push(src);
+      }
+      setGains(tr, when, true);
+      for (const src of tr.sources) src.start(when, def.loopStart); // every stem from the same instant and the same place: they stay together to the sample
+      return tr;
+    }
+    function endTrack(tr, when, fade) {
+      tr.bus.gain.setValueAtTime(1, when); tr.bus.gain.linearRampToValueAtTime(0, when + fade);
+      for (const src of tr.sources) { try { src.stop(when + fade + 0.05); } catch (e) { /* already stopped */ } }
+      tr.ended = when;
+    }
+    /** Change to a track on the next bar line. null fades the music out. The same track again does nothing. */
+    function play(name, opt) {
+      if (name === want) return Promise.resolve(cur);
+      want = name; const my = ++serial;
+      if (name == null) { if (cur) { endTrack(cur, ctx.currentTime, (opt && opt.fade) || 1.2); cur = null; } prune(); return Promise.resolve(null); }
+      if (!man.tracks[name]) return Promise.reject(new Error('no track ' + name));
+      return loadTrack(name).then((set) => {
+        if (my !== serial) return cur; // something else was asked for while this was loading
+        bufs.set(name, set);
+        const when = cur ? nextBoundary(ctx.currentTime, cur.start, bar) : ctx.currentTime + 0.08;
+        if (cur) endTrack(cur, when - 0.03, (opt && opt.fade) || 0.4);
+        cur = startTrack(name, set, when); prune();
+        return cur;
+      });
+    }
+    /** Get a track ready without playing it. Only one is kept waiting. */
+    function preload(name) { if (!man.tracks[name] || name === next) return Promise.resolve(); next = name; prune(); return loadTrack(name).then(() => {}, () => {}); }
+    function loadSting(name) {
+      if (!stings.has(name)) stings.set(name, fetchFile(man.stingers[name].file));
+      return stings.get(name);
+    }
+    /** A one-shot in the same key. quant: 'beat' (default), 'bar' or 'now'. Resolves with the time it was set for. */
+    function stinger(name, quant) {
+      if (!man.stingers[name]) return Promise.reject(new Error('no stinger ' + name));
+      return loadSting(name).then((buf) => {
+        const now = ctx.currentTime, when = quant === 'now' || !cur ? now + 0.03 : nextBoundary(now, cur.start, quant === 'bar' ? bar : beat, 0.03);
+        const src = ctx.createBufferSource(); src.buffer = buf; src.connect(stingBus); src.start(when);
+        return when;
+      });
+    }
+    const api = {
+      play, preload, stinger,
+      preloadStingers() { return Promise.all(Object.keys(man.stingers).map((n) => loadSting(n).catch(() => null))); },
+      /** 0..1 from the game; the layers follow with a fade. */
+      setIntensity(x) { level = clamp01(x); if (cur) setGains(cur, ctx.currentTime); },
+      setOverload(on) { on = !!on; if (on === over) return; over = on; if (cur) setGains(cur, ctx.currentTime); },
+      /** Step back under a loud effect: down by `depth` at once, back over about half a second after `hold`. */
+      duck(depth, hold) {
+        const t = ctx.currentTime, g = duckNode.gain;
+        if (g.cancelScheduledValues) g.cancelScheduledValues(t);
+        g.setTargetAtTime(1 - clamp01(depth == null ? 0.5 : depth), t, 0.015); g.setTargetAtTime(1, t + (hold == null ? 0.35 : hold), 0.2);
+      },
+      /** The page went to the background: the clock of the audio stops, and with it every loop and everything already scheduled. */
+      pause() { if (paused) return; paused = true; if (ctx.suspend) ctx.suspend(); },
+      resume() { if (!paused) return; paused = false; if (ctx.resume) ctx.resume(); },
+      /** Where the music is: for the game's tests and the listening page. */
+      state() {
+        const t = ctx.currentTime, on = cur && t >= cur.start;
+        return { track: cur ? cur.name : null, want, next, paused, intensity: level, overload: over, start: cur ? cur.start : null, bar: on ? Math.floor((t - cur.start) / bar) % cur.def.bars : 0, beat: on ? Math.floor((t - cur.start) / beat) % 4 : 0, loaded: Array.from(bufs.keys()), gains: cur ? Object.fromEntries(Object.keys(cur.gains).map((s) => [s, cur.gains[s].target])) : {}, ext };
+      },
+      manifest: man,
+    };
+    return api;
+  }
+  /** Find the music next to the page and make a player for it. Resolves with null if there is none (the page opened as a file, say). */
+  function open(o) {
+    const bases = o.bases || ['music/', 'dist/music/'];
+    const tryBase = (i) => (i >= bases.length ? Promise.resolve(null) : fetch(bases[i] + 'music.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((manifest) => create(Object.assign({}, o, { manifest, url: bases[i] })), () => tryBase(i + 1)));
+    try { return tryBase(0); } catch (e) { return Promise.resolve(null); }
+  }
+  return { layerGains, intensity, nextBoundary, pickFormat, create, open };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = MUSIC;
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id), NAMES = { main: 'вся пьеса', base: 'ночь', pulse: 'пульс', combat: 'бой', overload: 'перегрузка' };
+  let ac = null, vol = null, player = null, opening = null, over = false;
+  // the sound may only start from a touch: the context and the player are made on the first press
+  function ready() {
+    if (player) { if (ac.state !== 'running') ac.resume(); return Promise.resolve(player); }
+    if (opening) return opening;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { $('now').textContent = 'Этот браузер не умеет Web Audio.'; return Promise.reject(new Error('no web audio')); }
+    ac = new AC(); vol = ac.createGain(); vol.gain.value = $('vol').value / 100; vol.connect(ac.destination);
+    opening = MUSIC.open({ ctx: ac, out: vol, bases: ['music/'] }).then((p) => {
+      if (!p) { $('now').textContent = 'Музыка не найдена рядом со страницей. Откройте её с сайта игры, а не как файл.'; throw new Error('no music'); }
+      player = p; window.__music = p; p.preloadStingers(); p.setIntensity($('heat').value / 100);
+      setInterval(show, 120); return p;
+    });
+    return opening;
+  }
+  function show() {
+    const st = player.state();
+    for (const b of $('tracks').children) b.setAttribute('aria-pressed', String((b.dataset.track || null) === st.want));
+    $('now').textContent = st.want && st.track !== st.want ? 'Загружается: ' + st.want : st.track ? st.track + ' · такт ' + (st.bar + 1) + ' · доля ' + (st.beat + 1) + (st.paused ? ' · пауза' : '') : 'Тишина';
+    const g = MUSIC.layerGains(st.intensity, st.overload), stems = st.track ? Object.keys(player.manifest.tracks[st.track].stems) : [], box = $('layers');
+    if (box.dataset.key !== stems.join()) { box.dataset.key = stems.join(); box.textContent = ''; for (const s of stems) { const n = document.createElement('span'), b = document.createElement('div'), i = document.createElement('i'); n.textContent = NAMES[s] || s; b.className = 'bar'; i.id = 'lv-' + s; b.append(i); box.append(n, b); } }
+    for (const s of stems) $('lv-' + s).style.width = Math.round((g[s] == null ? 1 : g[s]) * 100) + '%';
+  }
+  for (const b of $('tracks').children) b.addEventListener('click', () => ready().then((p) => p.play(b.dataset.track || null)).catch((e) => { if (player) $('now').textContent = 'Не удалось загрузить: ' + e.message; }));
+  for (const b of $('stings').children) b.addEventListener('click', () => ready().then((p) => p.stinger(b.dataset.sting)).catch(() => {}));
+  $('heat').addEventListener('input', () => { $('heatOut').textContent = $('heat').value + '%'; if (player) player.setIntensity($('heat').value / 100); });
+  $('vol').addEventListener('input', () => { $('volOut').textContent = $('vol').value + '%'; if (vol) vol.gain.value = $('vol').value / 100; });
+  $('over').addEventListener('click', () => { over = !over; $('over').setAttribute('aria-pressed', String(over)); ready().then((p) => { p.setOverload(over); if (over) p.stinger('overload_start'); }).catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (player) { if (document.hidden) player.pause(); else player.resume(); } });
+  // the players of the ready-made files: one at a time, and not over the adaptive one
+  const tags = [...document.querySelectorAll('audio')];
+  for (const a of tags) a.addEventListener('play', () => { for (const o of tags) if (o !== a) o.pause(); if (player) player.play(null); });
+})();
+</script>
+</body>
+</html>
